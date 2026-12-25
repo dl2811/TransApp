@@ -1,6 +1,6 @@
 /** Chạy trong WebView ẩn của app. Nói chuyện với phần gốc bằng JSON; phần gốc chỉ chuyển tiếp, dịch và phát tiếng. */
 import { ViVut } from './vivut/index.js';
-import { toCues } from './cues.js';
+import { parseCaptions, toCues } from './cues.js';
 import { Mozilla } from './mozilla.js';
 import { Narrator } from './narrator.js';
 
@@ -144,7 +144,7 @@ const handlers = {
     if (!enabled || message.videoId !== videoId) return;
     let cues;
     try {
-      cues = toCues(JSON.parse(message.body));
+      cues = toCues(parseCaptions(message.body));
     } catch {
       return status('error', 'Không đọc được phụ đề của video này');
     }

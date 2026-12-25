@@ -24,7 +24,7 @@ class HomeTest {
         screen.scenario.onActivity {
             assertTrue(it.shown(R.id.start))
             assertTrue(!it.shown(R.id.browser))
-            assertEquals(1, it.findViewById<ViewGroup>(R.id.narrated).childCount)
+            assertEquals(3, it.findViewById<ViewGroup>(R.id.narrated).childCount)
             assertTrue(it.findViewById<TextView>(R.id.translatorNote).text.isNotEmpty())
             it.findViewById<ViewGroup>(R.id.narrated).getChildAt(0).performClick()
             assertTrue(!it.shown(R.id.start))

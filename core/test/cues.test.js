@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toCues } from '../web/cues.js';
+import { parseCaptions, toCues } from '../web/cues.js';
 
 const auto = (words, step = 300) => ({ events: [{ tStartMs: 0, dDurationMs: 99e4, segs: words.split(' ').map((w, i) => ({ utf8: (i ? ' ' : '') + w, tOffsetMs: i * step })) }] });
 
@@ -35,4 +35,13 @@ test('phụ đề tự động không dấu câu: ngắt đúng đầu câu dù 
 test('bỏ sự kiện xuống dòng aAppend và bỏ phụ đề trống', () => {
   assert.deepEqual(toCues({ events: [{ tStartMs: 0, aAppend: 1, segs: [{ utf8: '\n' }] }, { tStartMs: 1 }] }), []);
   assert.deepEqual(toCues({}), []);
+});
+
+test('đọc VTT và SRT', () => {
+  const vtt = 'WEBVTT\n\nNOTE ghi chú\n\nintro\n00:01.500 --> 00:03.000 align:middle\n<v Ann>Tom &amp; Jerry\n\n00:03.000 --> 00:05.000\nare friends.\n';
+  assert.deepEqual(toCues(parseCaptions(vtt)), [{ id: 0, start: 1.5, end: 5, text: 'Tom & Jerry are friends.' }]);
+  const srt = '1\r\n01:00:00,000 --> 01:00:02,840\r\nYou can give it a touch. I can touch it.\r\n\r\n2\r\n01:00:02,840 --> 01:00:04,000\r\n[Music]\r\n';
+  assert.deepEqual(toCues(parseCaptions(srt)).map((c) => c.text), ['You can give it a touch.', 'I can touch it.']);
+  assert.equal(toCues(parseCaptions(srt))[0].start, 3600);
+  assert.deepEqual(toCues(parseCaptions('')), []);
 });
