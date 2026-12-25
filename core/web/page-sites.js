@@ -182,5 +182,49 @@ const THUYET_MINH_SITES = (() => {
     };
   })();
 
-  return [youtube, vimeo, dailymotion];
+  /**
+   * Trang chưa đọc được phụ đề: luôn nghe tiếng. Các trang này hay xếp nhiều video nối nhau, nên video chính là cái đang phát,
+   * hoặc cái chiếm nhiều chỗ nhất trên màn hình; đã chọn rồi thì giữ, vì lúc bắt chờ nó cũng đang dừng.
+   */
+  function listenOnly(hosts, codeOf) {
+    let chosen = null;
+    const shown = (v) => {
+      const r = v.getBoundingClientRect();
+      return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    };
+    function video() {
+      const list = [...document.querySelectorAll('video')].filter((v) => v.currentSrc || v.srcObject);
+      const playing = list.filter((v) => !v.paused && shown(v) > 0);
+      if (!playing.includes(chosen)) {
+        const best = (playing.length ? playing : list).reduce((a, b) => (a && shown(a) >= shown(b) ? a : b), null);
+        if (playing.length || !list.includes(chosen) || shown(chosen) < shown(best) / 2) chosen = best;
+      }
+      return chosen;
+    }
+    return {
+      hosts,
+      hide: '',
+      currentId: () => (video() ? codeOf(new URL(location.href), video()) : null),
+      video,
+      box: () => video()?.parentElement,
+      isAd: () => false,
+      captions(id, waited) {
+        if (video()?.readyState >= 1) return { none: true };
+        return waited > 20 ? { problem: 'Chưa thấy video. Hãy bấm phát rồi thử lại.' } : null;
+      },
+    };
+  }
+  const bilibili = listenOnly(['www.bilibili.com', 'm.bilibili.com'], ({ pathname, searchParams }) => {
+    const code = pathname.match(/\/(?:video|bangumi\/play)\/(\w+)/)?.[1];
+    return code ? `${code}-${searchParams.get('p') ?? 1}` : null;
+  });
+  // Trang chủ Facebook tự phát video trong bảng tin; chỉ thuyết minh khi người xem đã mở một video.
+  const facebook = listenOnly(['www.facebook.com', 'm.facebook.com', 'web.facebook.com'], ({ pathname, searchParams }) =>
+    pathname.match(/\/(?:videos|reel)\/(?:[^/]+\/)?(\d+)/)?.[1] ?? (pathname.startsWith('/watch') ? searchParams.get('v') : null));
+  // Trang cuộn liên tục: địa chỉ có khi không đổi theo video, nên dùng luôn địa chỉ của tệp.
+  const douyin = listenOnly(['www.douyin.com', 'm.douyin.com', 'www.iesdouyin.com'], ({ pathname, searchParams }, v) =>
+    pathname.match(/\/video\/(\d+)/)?.[1] ?? searchParams.get('modal_id') ?? (v.currentSrc || null));
+  const kuaishou = listenOnly(['www.kuaishou.com', 'm.kuaishou.com'], (_, v) => v.currentSrc.split('?')[0] || null);
+
+  return [youtube, vimeo, dailymotion, bilibili, facebook, douyin, kuaishou];
 })();

@@ -53,6 +53,10 @@
       return answer;
     };
   }
+  // Có trang (Facebook) dựng MediaSource trong Worker, nơi ta không nghe được. Báo là không hỗ trợ thì trang tự dùng cách thường.
+  try {
+    if (window.MediaSource?.canConstructInDedicatedWorker) Object.defineProperty(MediaSource, 'canConstructInDedicatedWorker', { value: false, configurable: true });
+  } catch { /* bỏ qua */ }
   // iPhone chỉ có ManagedMediaSource; ở nơi có cả hai thì lớp này kế thừa lớp kia.
   const owners = (name, ...classes) => new Set(classes.map((c) => {
     let p = window[c]?.prototype;
