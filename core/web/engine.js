@@ -1,8 +1,10 @@
 /** Chạy trong WebView ẩn của app. Nói chuyện với phần gốc bằng JSON; phần gốc chỉ chuyển tiếp, dịch và phát tiếng. */
 import { ViVut } from './vivut/index.js';
 import { parseCaptions, toCues } from './cues.js';
+import { Listener } from './listener.js';
 import { Mozilla } from './mozilla.js';
 import { Narrator } from './narrator.js';
+import './demux.js';
 
 const post = (message) => {
   const text = JSON.stringify(message);
@@ -13,9 +15,11 @@ const post = (message) => {
 const SYSTEM = { id: 'system', engine: 'system' };
 let translator = SYSTEM; // bộ dịch người dùng chọn và đã tải xong, một mục của models.json
 let mozilla = null;
+let ears = []; // các mô hình nghe đã tải, những mục có "task": "listen" của models.json
+let ear = null; // mô hình đang nghe video này
 // wanted: người xem muốn nghe. enabled: đang làm cho video này; một video lỗi thì chỉ video đó thôi.
 let wanted = false, enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, tts = null, counter = 0, previews = 0;
-const waiting = new Map(); // số thứ tự -> lời hứa của bản dịch
+const waiting = new Map(); // số thứ tự -> lời hứa của bản dịch hoặc của đoạn nghe
 
 function base64(samples) {
   const pcm = new Int16Array(samples.length);
@@ -89,6 +93,56 @@ const narrator = new Narrator({
   status,
 });
 
+// ---- Nghe video không có phụ đề
+function fromBase64(text) {
+  const raw = atob(text), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+const askEar = (samples, use) => new Promise((resolve, reject) => {
+  const id = ++counter;
+  waiting.set(id, { resolve, reject });
+  post({ to: 'hear', id, use: use.id, pcm: base64(samples) });
+});
+/** Tiếng mà chữ viết cho biết; mô hình Anh, Nga không tự báo. */
+const languageOf = (heard) => (/[\u0400-\u04ff]/.test(heard.segments.map((s) => s.tokens.join('')).join('')) ? 'ru' : 'en');
+
+const listener = new Listener({
+  decode: async ({ head, bodies }) => {
+    const { join } = ThuyetMinhDemux;
+    const file = join([typeof head === 'string' ? fromBase64(head) : head, ...bodies.map((b) => (typeof b === 'string' ? fromBase64(b) : b))]);
+    const sound = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(file.buffer);
+    const mono = sound.getChannelData(0);
+    for (let c = 1; c < sound.numberOfChannels; c++) sound.getChannelData(c).forEach((x, i) => (mono[i] += x));
+    if (sound.numberOfChannels > 1) for (let i = 0; i < mono.length; i++) mono[i] /= sound.numberOfChannels;
+    return mono;
+  },
+  recognize: async (samples) => {
+    const asian = ears.find((e) => e.reports), western = ears.find((e) => !e.reports);
+    // Mô hình Á Đông nhận ra được thứ tiếng: cho nó nghe đoạn đầu, không phải tiếng của nó thì chuyển sang mô hình kia.
+    const use = ear ?? asian ?? western;
+    let heard = await askEar(samples, use);
+    if (!ear && heard.segments.length) {
+      ear = use === asian && western && !['zh', 'yue', 'ja', 'ko'].includes(heard.lang) ? western : use;
+      if (ear !== use) heard = await askEar(samples, ear);
+    }
+    const lang = heard.lang === 'yue' ? 'zh' : heard.lang || languageOf(heard);
+    return { lang, segments: heard.segments };
+  },
+  remote: (url) => new ThuyetMinhDemux.Mp4File(async (from, to) => {
+    const answer = await fetch(`remote?url=${encodeURIComponent(url)}&from=${from}&to=${to}`);
+    if (!answer.ok) throw new Error('Không tải được tiếng của video này.');
+    return new Uint8Array(await answer.arrayBuffer());
+  }),
+  found: (heard) => narrator.heard(heard),
+  problem: (text) => fail(text),
+});
+function fail(text) {
+  listener.stop();
+  narrator.stop();
+  status('error', text);
+}
+
 const handlers = {
   enable() {
     wanted = enabled = true;
@@ -97,6 +151,7 @@ const handlers = {
   },
   disable() {
     wanted = enabled = false;
+    listener.stop();
     narrator.stop();
     post({ to: 'page', op: 'stop' });
     status('off');
@@ -107,6 +162,7 @@ const handlers = {
       voice = message.voice;
       narrator.forgetClips();
     }
+    ears = message.ears ?? [];
     const chosen = message.translator ?? SYSTEM;
     if (chosen.id !== translator.id) {
       translator = chosen;
@@ -132,10 +188,17 @@ const handlers = {
     if (message.error) wait?.reject(new Error(message.error));
     else wait?.resolve(message.texts);
   },
+  heard(message) {
+    const wait = waiting.get(message.id);
+    waiting.delete(message.id);
+    if (message.error) wait?.reject(new Error(message.error));
+    else wait?.resolve(message);
+  },
   // Từ trang video. Đang bật thì giữ nguyên khi người xem sang video khác hay về trang chủ.
   video(message) {
     videoId = message.videoId;
     enabled = wanted;
+    listener.stop();
     narrator.stop();
     if (enabled && videoId) startPage();
     else status(enabled ? 'waiting' : 'off');
@@ -151,13 +214,31 @@ const handlers = {
     if (!cues.length) return status('error', 'Phụ đề của video này trống');
     narrator.load(cues, message.lang);
   },
-  problem(message) {
+  /** Trang không có phụ đề cho video này: nghe tiếng rồi tự làm lấy. */
+  nocaptions(message) {
     if (!enabled || message.videoId !== videoId) return;
-    narrator.stop();
-    status('error', message.text);
+    if (!ears.length) return fail('Video này không có phụ đề. Vào Cài đặt, tải một mô hình nghe để thuyết minh được.');
+    ear = null;
+    narrator.listen();
+    listener.start();
+    post({ to: 'page', op: 'listen' });
+  },
+  audio(message) {
+    if (enabled && message.videoId === videoId) listener.add({ ...message, key: message.head });
+  },
+  audiofile(message) {
+    if (enabled && message.videoId === videoId) listener.add(message);
+  },
+  locked(message) {
+    if (enabled && message.videoId === videoId) fail('Video này bị khóa bản quyền nên không lấy được tiếng.');
+  },
+  problem(message) {
+    if (enabled && message.videoId === videoId) fail(message.text);
   },
   time(message) {
-    if (enabled && message.videoId === videoId) narrator.onTime(message);
+    if (!enabled || message.videoId !== videoId) return;
+    listener.onTime(message);
+    narrator.onTime(message);
   },
 };
 

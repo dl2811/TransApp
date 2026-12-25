@@ -6,7 +6,9 @@
  *   synth(text, speed)     -> Promise<{ samples: Float32Array, duration }>
  *   audio.play(samples, delaySeconds) / audio.pause() / audio.resume() / audio.stop()
  *   page.hold(bool) / page.subtitle(text)
- *   status(state, detail)  state: loading | preparing | playing | ad | error
+ *   status(state, detail)  state: loading | listening | preparing | playing | ad | error
+ *
+ * Có phụ đề thì load() một lần. Không có thì listen(), rồi heard() mỗi khi nghe thêm được một đoạn.
  */
 const AHEAD = 90; // chuẩn bị trước bao nhiêu giây
 const START_WITH = 12; // có sẵn bao nhiêu giây thì cho video chạy
@@ -24,6 +26,9 @@ export class Narrator {
   reset() {
     this.cues = [];
     this.lang = null;
+    this.until = Infinity; // đã biết lời nói tới giây nào; có phụ đề thì biết hết
+    this.settled = false; // trang chưa tải thêm, chờ nữa cũng vô ích
+    this.live = false;
     this.next = 0; // câu sắp đọc
     this.last = null; // lần báo giờ gần nhất
     this.busyUntil = 0; // giọng đọc bận tới lúc nào, theo đồng hồ
@@ -35,6 +40,7 @@ export class Narrator {
     this.rate = 1;
     this.shown = '';
     this.shownUntil = 0;
+    this.told = null;
     this.run = (this.run ?? 0) + 1; // việc của lần chạy trước tự bỏ
     this.pumping = false;
   }
@@ -44,6 +50,29 @@ export class Narrator {
     this.cues = cues.map((c) => ({ ...c, vi: null, clip: null }));
     this.lang = lang;
     this.status('preparing');
+  }
+
+  /** Video không có phụ đề: bắt hình chờ cho tới khi heard() đưa đủ lời. */
+  listen() {
+    this.stop();
+    this.live = true;
+    this.until = -1;
+    this.status('listening');
+  }
+
+  /** `cues`: mọi câu của dải đang nghe. fresh: dải khác lần trước, ví dụ sau khi tua. */
+  heard({ cues, until, settled, lang, fresh }) {
+    if (!this.live) return;
+    if (fresh) {
+      this.cues = [];
+      if (this.last) this.#seek(this.last.time);
+      else this.next = 0;
+    }
+    const atEnd = this.next >= this.cues.length, from = this.cues.length;
+    for (const c of cues.slice(from)) this.cues.push({ ...c, id: this.cues.length, vi: null, clip: null });
+    if (fresh || (atEnd && this.starting && this.last)) this.#aim(this.last?.time ?? 0, fresh ? 0 : from);
+    Object.assign(this, { until, settled, lang });
+    this.#pump();
   }
 
   stop() {
@@ -69,7 +98,7 @@ export class Narrator {
 
   /** Trang báo giờ video, khoảng 4 lần mỗi giây, kể cả khi đang dừng. */
   onTime({ time, playing, rate = 1, ad = false }) {
-    if (!this.cues.length) return;
+    if (!this.cues.length && !this.live) return;
     const now = this.clock();
     if (ad) { // giờ lúc này là của quảng cáo
       if (!this.inAd) {
@@ -106,8 +135,12 @@ export class Narrator {
     this.paused = null;
     this.starting = true;
     this.#show('');
-    // Vào giữa câu thì vẫn đọc câu đó nếu mới qua phần đầu.
-    const i = this.cues.findIndex((c) => c.start + Math.min(1.5, (c.end - c.start) * 0.4) >= time);
+    this.#aim(time);
+  }
+
+  /** Vào giữa câu thì vẫn đọc câu đó nếu mới qua phần đầu. */
+  #aim(time, from = 0) {
+    const i = this.cues.findIndex((c, at) => at >= from && c.start + Math.min(1.5, (c.end - c.start) * 0.4) >= time);
     this.next = i < 0 ? this.cues.length : i;
   }
 
@@ -130,13 +163,19 @@ export class Narrator {
     if (this.starting) {
       if (!this.#readyFrom(time)) {
         this.#hold(true);
-        return;
+        return this.#explain(time);
       }
       this.starting = false;
+      this.told = null;
       this.status('playing');
     }
     const cue = this.cues[this.next];
-    if (!cue) return this.#hold(false);
+    if (!cue) {
+      if (this.until > time + SOON) return this.#hold(false);
+      this.starting = true; // xem kịp tới chỗ chưa nghe
+      this.#hold(true);
+      return this.#explain(time);
+    }
     const wait = (cue.start - time) / this.rate; // số giây thật tới lúc phải đọc
     const busy = this.busyUntil - now;
     if (wait > SOON) return this.#hold(false);
@@ -162,7 +201,20 @@ export class Narrator {
     cue.clip = null; // tua lại thì tạo lại, nhanh hơn giữ trong bộ nhớ
   }
 
+  #known(time) {
+    return this.until >= time + START_WITH || (this.settled && this.until > time + 1);
+  }
+
+  /** Đang chờ: vì chưa nghe đủ, hay vì chưa dịch xong. */
+  #explain(time) {
+    if (!this.live) return;
+    const state = this.#known(time) ? 'preparing' : 'listening';
+    if (state !== this.told) this.status(state);
+    this.told = state;
+  }
+
   #readyFrom(time) {
+    if (!this.#known(time)) return false;
     let i = this.next;
     for (; i < this.cues.length && this.cues[i].start < time + START_WITH; i++) if (!this.cues[i].clip) return false;
     return true;

@@ -8,6 +8,8 @@
 (() => {
   const isTop = window.top === window, host = location.hostname;
   const site = THUYET_MINH_SITES.find((s) => (isTop ? s.hosts.includes(host) : s.frame === host));
+  const listening = window.__thuyetMinhListen; // listen.js
+  delete window.__thuyetMinhListen;
   if (!site || window.__thuyetMinh) return;
 
   // ==== Phần điều khiển
@@ -60,6 +62,7 @@
     function stop() {
       active = false;
       length = 0;
+      listening?.stop();
       setHold(false);
       restore();
       overlay?.remove();
@@ -89,12 +92,13 @@
       const v = video();
       if (!active || !length || !v) return;
       duck();
-      report({ time: v.currentTime, playing: !v.paused && !v.ended && v.readyState > 2, rate: v.playbackRate, ad: isAd() });
+      report({ time: v.currentTime, duration: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused && !v.ended && v.readyState > 2, rate: v.playbackRate, ad: isAd() });
     }, 250);
 
     return (command) => {
       if (command.op === 'start') start();
       else if (command.op === 'length') length = command.value; // đã có phụ đề: bắt đầu giảm tiếng gốc và báo giờ
+      else if (command.op === 'listen') listening?.start(() => (isAd() ? null : video()), report);
       else if (command.op === 'stop') stop();
       else if (command.op === 'hold') setHold(command.on);
       else if (command.op === 'subtitle') subtitle(command.text);
@@ -128,14 +132,14 @@
   const post = (message) => bridge.postMessage(JSON.stringify(message));
   let active = false, sent = false, videoId, beganAt = 0;
 
-  const onTime = (time) => active && sent && post({ t: 'time', videoId, ...time });
+  const onReport = (message) => active && sent && post({ t: 'time', videoId, ...message }); // giờ của video, hoặc mẩu tiếng từ listen.js
   let command;
   if (site.frame) {
     const origin = `https://${site.frame}`, state = new Map(); // lệnh gần nhất của mỗi loại, để khung mở muộn vẫn biết
     let frame = null;
     const tell = (c) => frame?.postMessage({ [TAG]: c }, origin);
     command = (c) => {
-      if (c.op === 'stop') for (const op of ['start', 'length', 'hold', 'subtitle']) state.delete(op);
+      if (c.op === 'stop') for (const op of ['start', 'length', 'listen', 'hold', 'subtitle']) state.delete(op);
       else if (c.op !== 'pause') state.set(c.op, c);
       tell(c);
     };
@@ -147,11 +151,11 @@
         frame = e.source;
         state.forEach(tell);
       } else if (e.source === frame) {
-        onTime(data);
+        onReport(data);
       }
     });
   } else {
-    command = controller(onTime);
+    command = controller(onReport);
   }
 
   site.listen?.();
@@ -160,8 +164,10 @@
     stop();
     post({ t: 'problem', videoId, text });
   }
+  /** Bộ thuyết minh quyết định: có mô hình nghe thì trả lời bằng lệnh listen, không thì báo lỗi và lệnh stop. */
   function noCaptions() {
-    problem('Video này không có phụ đề. Bản thử chưa hỗ trợ nhận dạng giọng nói.');
+    sent = true;
+    post({ t: 'nocaptions', videoId });
   }
 
   function askForCaptions() {
@@ -190,7 +196,11 @@
   window.__thuyetMinh = (c) => {
     if (c.op === 'start') start();
     else if (c.op === 'stop') stop();
-    else command(c);
+    else if (c.op === 'listen') {
+      if (!active || !sent) return;
+      command({ op: 'length', value: Infinity });
+      command(c);
+    } else command(c);
   };
 
   setInterval(() => {
