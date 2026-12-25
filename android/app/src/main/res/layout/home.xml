@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bar" android:clipToPadding="false" android:fillViewport="true">
+    <LinearLayout android:id="@+id/column" android:layout_width="match_parent" android:layout_height="wrap_content" android:focusableInTouchMode="true"
+        android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingTop="20dp" android:paddingBottom="24dp">
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:accessibilityHeading="true" android:text="Thuyết Minh"
+            android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="20dp"
+            android:text="Xem video nước ngoài, nghe tiếng Việt." android:textColor="@color/muted" android:textSize="16sp" />
+
+        <LinearLayout android:id="@+id/narrated" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+
+        <EditText android:id="@+id/find" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="10dp"
+            android:background="@drawable/card" android:hint="Tìm trên YouTube hoặc dán liên kết" android:imeOptions="actionGo|flagNoExtractUi"
+            android:importantForAutofill="no" android:inputType="textUri" android:paddingHorizontal="16dp" android:singleLine="true"
+            android:textColor="#FFFFFF" android:textColorHint="@color/muted" android:textSize="16sp" />
+
+        <LinearLayout android:id="@+id/resume" style="@style/Row" android:layout_marginTop="10dp" android:background="@drawable/tile" android:visibility="gone">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView style="@style/RowTitle" android:text="Trang đang xem dở" />
+                <TextView android:id="@+id/resumeNote" style="@style/RowNote" android:ellipsize="end" android:maxLines="1" />
+            </LinearLayout>
+            <TextView style="@style/RowAction" android:text="Xem tiếp" />
+        </LinearLayout>
+
+        <TextView style="@style/Heading" android:text="Cài đặt thuyết minh" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card" android:clipToOutline="true" android:orientation="vertical">
+            <LinearLayout android:id="@+id/translator" style="@style/Row">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="Bộ dịch" />
+                    <TextView android:id="@+id/translatorNote" style="@style/RowNote" />
+                </LinearLayout>
+                <TextView style="@style/RowAction" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/voice" style="@style/Row">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="Giọng đọc" />
+                    <TextView android:id="@+id/voiceNote" style="@style/RowNote" />
+                </LinearLayout>
+                <TextView style="@style/RowAction" />
+            </LinearLayout>
+            <Switch android:id="@+id/original" style="@style/Row" android:text="Giữ tiếng gốc nho nhỏ" android:textColor="#FFFFFF" android:textSize="16sp" />
+        </LinearLayout>
+
+        <TextView style="@style/Heading" android:layout_marginBottom="2dp" android:text="Trang khác" />
+        <TextView style="@style/RowNote" android:layout_marginBottom="10dp" android:text="Mở để xem bình thường, chưa có thuyết minh." />
+        <LinearLayout android:id="@+id/others" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+    </LinearLayout>
+</ScrollView>

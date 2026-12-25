@@ -19,6 +19,8 @@ import vn.thuyetminh.browser.ModelStore.State
 
 class SettingsDialog(
     private val context: Activity,
+    private val title: String,
+    private val parts: List<Part>,
     private val store: ModelStore,
     private val voices: List<Pair<String, String>>,
     private var voice: String,
@@ -29,6 +31,8 @@ class SettingsDialog(
     private val onDownload: (TranslationModel) -> Unit,
     private val onTranslator: (String) -> Unit,
 ) {
+    enum class Part { TRANSLATOR, VOICE, ORIGINAL }
+
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val handler = Handler(Looper.getMainLooper())
     private val rows = mutableListOf<() -> Unit>() // mỗi dòng tự vẽ lại theo trạng thái mới
@@ -37,11 +41,36 @@ class SettingsDialog(
         val space = dp(20)
         column.setPadding(space, dp(8), space, dp(8))
 
-        heading("Bộ dịch")
-        translatorRow("system", "Mặc định của máy", "Google ML Kit. Tải thêm khoảng 30 MB cho mỗi thứ tiếng khi dùng lần đầu.", null)
-        store.models.forEach { translatorRow(it.id, it.name, it.about, it) }
+        for (part in parts) when (part) {
+            Part.TRANSLATOR -> translators()
+            Part.VOICE -> voices()
+            Part.ORIGINAL -> original()
+        }
 
+        val tick = object : Runnable {
+            override fun run() {
+                refresh()
+                handler.postDelayed(this, 1000)
+            }
+        }
+        AlertDialog.Builder(context)
+            .setTitle(title)
+            .setView(ScrollView(context).apply { addView(column) })
+            .setPositiveButton("Xong", null)
+            .setOnDismissListener { handler.removeCallbacks(tick) }
+            .show()
+        tick.run()
+    }
+
+    private fun translators() {
+        heading("Bộ dịch")
+        translatorRow("system", "Mặc định của máy", "Google ML Kit. Nhẹ nhất nhưng dịch còn thô. Tải thêm khoảng 30 MB cho mỗi thứ tiếng khi dùng lần đầu.", null)
+        store.models.forEach { translatorRow(it.id, it.name, it.about, it) }
+    }
+
+    private fun voices() {
         heading("Giọng đọc")
+        if (parts.size == 1) column.addView(TextView(context).apply { text = "Bấm vào một giọng để nghe thử." })
         val buttons = voices.map { (id, name) -> id to radio(name).also(column::addView) }
         rows += { buttons.forEach { (id, button) -> button.isChecked = id == voice } }
         buttons.forEach { (id, button) ->
@@ -51,7 +80,9 @@ class SettingsDialog(
                 refresh()
             }
         }
+    }
 
+    private fun original() {
         heading("Tiếng gốc")
         column.addView(Switch(context).apply {
             text = "Giữ tiếng gốc nho nhỏ"
@@ -59,20 +90,6 @@ class SettingsDialog(
             isChecked = keepOriginal
             setOnCheckedChangeListener { _, on -> onKeepOriginal(on) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-
-        val tick = object : Runnable {
-            override fun run() {
-                refresh()
-                handler.postDelayed(this, 1000)
-            }
-        }
-        AlertDialog.Builder(context)
-            .setTitle("Cài đặt thuyết minh")
-            .setView(ScrollView(context).apply { addView(column) })
-            .setPositiveButton("Xong", null)
-            .setOnDismissListener { handler.removeCallbacks(tick) }
-            .show()
-        tick.run()
     }
 
     private fun refresh() = rows.forEach { it() }
@@ -146,7 +163,8 @@ class SettingsDialog(
 
     private fun sizeOf(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${(bytes + 500_000) / 1_000_000} MB"
 
-    private fun heading(title: String) = column.addView(TextView(context).apply {
+    /** Hộp chỉ có một phần thì tên hộp là đủ. */
+    private fun heading(title: String) = if (parts.size == 1) Unit else column.addView(TextView(context).apply {
         text = title
         textSize = 16f
         setTypeface(typeface, Typeface.BOLD)

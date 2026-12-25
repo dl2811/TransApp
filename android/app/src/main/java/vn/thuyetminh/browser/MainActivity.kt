@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.util.Patterns
@@ -20,6 +22,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -29,6 +32,7 @@ import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.webkit.UserAgentMetadata
@@ -37,16 +41,21 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import vn.thuyetminh.browser.databinding.MainBinding
+import vn.thuyetminh.browser.databinding.SiteBinding
 
 class MainActivity : ComponentActivity() {
     private lateinit var ui: MainBinding
     private lateinit var page: WebView
     private var engine: Engine? = null
-    private var narrating = false
+    private var state = "off"
+    private var detail = ""
+    private var wantsNarration = false // chọn một trang có thuyết minh ở màn hình chính là bật luôn
+    private var forgetsHistory = false
     private var desktop = false
     private var fullscreenView: View? = null
     private var fullscreenDone: WebChromeClient.CustomViewCallback? = null
     private lateinit var store: ModelStore
+    private val sites by lazy { Site.all(this) }
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,28 +64,39 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(dark, dark)
         ui = MainBinding.inflate(layoutInflater)
         setContentView(ui.root)
-        ViewCompat.setOnApplyWindowInsetsListener(ui.browser) { view, insets ->
+        for (screen in listOf(ui.browser, ui.start.root)) ViewCompat.setOnApplyWindowInsetsListener(screen) { view, insets ->
             val room = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             view.updatePadding(room.left, room.top, room.right, room.bottom)
             insets
         }
 
         store = ModelStore(applicationContext)
-        store.onChange = ::sendSettings
+        store.onChange = {
+            sendSettings()
+            showSettings()
+        }
         val capable = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
             WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         openPage(capable)
         if (capable) openEngine() else toast("Hãy cập nhật Android System WebView để dùng thuyết minh")
         wireBar()
+        wireHome()
 
         onBackPressedDispatcher.addCallback(this) {
             when {
                 fullscreenView != null -> leaveFullscreen()
+                ui.start.root.isVisible -> finish()
                 page.canGoBack() -> page.goBack()
-                else -> finish()
+                else -> showHome(true)
             }
         }
-        if (savedInstanceState == null || page.restoreState(savedInstanceState) == null) page.loadUrl(linkOf(intent) ?: HOME)
+        val restored = savedInstanceState != null && page.restoreState(savedInstanceState) != null
+        val link = linkOf(intent)
+        when {
+            restored -> showHome(savedInstanceState?.getBoolean("home") == true)
+            savedInstanceState == null && link != null -> open(link)
+            else -> showHome(true)
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -97,11 +117,11 @@ class MainActivity : ComponentActivity() {
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, true)
         if (capable) {
-            WebViewCompat.addWebMessageListener(page, "PageBridge", VIDEO_SITES) { _, message, _, isMainFrame, _ ->
+            WebViewCompat.addWebMessageListener(page, "PageBridge", videoSites) { _, message, _, isMainFrame, _ ->
                 val text = message.data
                 if (isMainFrame && text != null) runCatching { JSONObject(text) }.onSuccess { engine?.send(it.toString()) }
             }
-            WebViewCompat.addDocumentStartJavaScript(page, assets.open("page.js").bufferedReader().readText(), VIDEO_SITES)
+            WebViewCompat.addDocumentStartJavaScript(page, assets.open("page.js").bufferedReader().readText(), videoSites)
         }
         page.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -121,7 +141,11 @@ class MainActivity : ComponentActivity() {
                 if (!isVideoSite(url)) engine?.send("t" to "video", "videoId" to JSONObject.NULL)
             }
 
-            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = showAddress(url)
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (forgetsHistory) view.clearHistory() // bấm Quay lại thì về màn hình chính, không về trang mở lần trước
+                forgetsHistory = false
+                showAddress(url)
+            }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 recreate()
@@ -168,8 +192,11 @@ class MainActivity : ComponentActivity() {
             this,
             store,
             toPage = { page.evaluateJavascript("window.__thuyetMinh?.($it)", null) },
-            onStatus = ::showStatus,
-            onReady = ::sendSettings,
+            onStatus = { state, detail, _ -> showStatus(state, detail) },
+            onReady = {
+                sendSettings()
+                if (wantsNarration) engine?.send("t" to "enable")
+            },
             onCrash = {
                 closeEngine()
                 toast("Bộ thuyết minh bị dừng, đang mở lại")
@@ -185,13 +212,13 @@ class MainActivity : ComponentActivity() {
             it.close()
         }
         engine = null
-        showStatus("off", "", false)
+        showStatus("off", "")
     }
 
     private fun wireBar() {
         ui.back.setOnClickListener { page.goBack() }
         ui.forward.setOnClickListener { page.goForward() }
-        ui.home.setOnClickListener { page.loadUrl(HOME) }
+        ui.home.setOnClickListener { showHome(true) }
         ui.reload.setOnClickListener { page.reload() }
         ui.desktop.setOnClickListener {
             setDesktop(!desktop)
@@ -201,8 +228,8 @@ class MainActivity : ComponentActivity() {
             val url = page.url.orEmpty().replaceFirst("://m.youtube.com/", "://www.youtube.com/")
             if (url.isNotEmpty()) page.loadUrl(url)
         }
-        ui.settings.setOnClickListener { chooseSettings() }
-        ui.narrate.setOnClickListener { engine?.send("t" to if (narrating) "disable" else "enable") }
+        ui.settings.setOnClickListener { chooseSettings("Cài đặt thuyết minh", SettingsDialog.Part.entries) }
+        ui.narrate.setOnClickListener { narrate(state == "off" || state == "error") }
         ui.address.setOnEditorActionListener { view, action, _ ->
             if (action != EditorInfo.IME_ACTION_GO && action != EditorInfo.IME_NULL) return@setOnEditorActionListener false
             page.loadUrl(addressOf(view.text.toString().trim()))
@@ -212,27 +239,133 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun wireHome() {
+        val home = ui.start
+        for (site in sites) {
+            val tile = SiteBinding.inflate(layoutInflater)
+            tile.letter.text = site.name.take(1)
+            tile.letter.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(site.color))
+            }
+            tile.name.text = site.name
+            tile.about.text = site.about
+            tile.open.isVisible = site.narrated
+            tile.root.setOnClickListener { open(site.url) }
+            if (site.narrated) home.narrated.addView(tile.root) else addToPairs(home.others, tile.root)
+        }
+        home.find.setOnEditorActionListener { view, action, _ ->
+            if (action != EditorInfo.IME_ACTION_GO && action != EditorInfo.IME_NULL) return@setOnEditorActionListener false
+            val text = view.text.toString().trim()
+            if (text.isNotEmpty()) {
+                getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+                open(addressOf(text, search = "https://m.youtube.com/results?search_query="))
+                view.text = ""
+            }
+            true
+        }
+        home.resume.setOnClickListener { showHome(false) }
+        home.translator.setOnClickListener { chooseSettings("Chọn bộ dịch", listOf(SettingsDialog.Part.TRANSLATOR)) }
+        home.voice.setOnClickListener { chooseSettings("Chọn giọng đọc", listOf(SettingsDialog.Part.VOICE)) }
+        home.original.isChecked = keepOriginal()
+        home.original.setOnCheckedChangeListener { _, on -> keepOriginal(on) }
+    }
+
+    /** Hai ô một hàng, cao bằng nhau. */
+    private fun addToPairs(column: LinearLayout, tile: View) {
+        val gap = resources.getDimensionPixelSize(R.dimen.gap)
+        var row = column.getChildAt(column.childCount - 1) as LinearLayout?
+        if (row == null || row.childCount == 2) {
+            row = LinearLayout(this).apply { isBaselineAligned = false }
+            column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+        }
+        row.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (row.childCount == 1) marginStart = gap })
+    }
+
+    /** Mở một trang từ màn hình chính, hoặc từ app khác. */
+    private fun open(url: String) {
+        forgetsHistory = page.url != null
+        page.loadUrl(url)
+        showHome(false)
+        narrate(true)
+    }
+
+    private fun showHome(on: Boolean) {
+        ui.start.root.isVisible = on
+        ui.browser.isInvisible = on
+        if (on) {
+            pauseVideos()
+            page.onPause()
+            val url = page.url
+            ui.start.resume.isVisible = url != null
+            ui.start.resumeNote.text = page.title?.takeIf(String::isNotBlank) ?: url
+            showSettings()
+        } else {
+            page.onResume()
+            engine?.quiet()
+        }
+        keepScreenOn()
+    }
+
+    /** Màn hình chính cho thấy ngay đang dùng bộ dịch và giọng nào. */
+    private fun showSettings() {
+        val chosen = store.models.find { it.id == translator() }
+        ui.start.translatorNote.text = when (val state = chosen?.let(store::state)) {
+            null -> "Mặc định của máy, dịch còn thô. Bấm Đổi để tải bộ dịch hay hơn."
+            ModelStore.State.Ready -> chosen.name
+            is ModelStore.State.Downloading -> "${chosen.name}: đang tải ${state.percent}%. Tạm dùng bộ dịch của máy."
+            ModelStore.State.Checking -> "${chosen.name}: đang kiểm tra tệp"
+            else -> "${chosen.name} chưa tải được. Tạm dùng bộ dịch của máy."
+        }
+        ui.start.voiceNote.text = VOICES.first { it.first == voice() }.second
+        ui.start.original.isChecked = keepOriginal()
+    }
+
+    private fun narrate(on: Boolean) {
+        wantsNarration = on
+        engine?.send("t" to if (on) "enable" else "disable")
+    }
+
     private fun showAddress(url: String) {
         if (!ui.address.hasFocus()) ui.address.setText(url)
         ui.back.alpha = if (page.canGoBack()) 1f else 0.4f
         ui.forward.alpha = if (page.canGoForward()) 1f else 0.4f
+        showNarration()
     }
 
-    private fun showStatus(state: String, detail: String, hasVideo: Boolean) {
-        narrating = state != "off" && state != "error"
-        ui.narrate.isVisible = hasVideo || narrating
-        ui.narrate.text = when (state) {
-            "off" -> "Bật thuyết minh"
-            "loading" -> "Đang lấy phụ đề… (bấm để tắt)"
-            "preparing" -> "Đang dịch, chờ một chút… (bấm để tắt)"
-            "downloading" -> "Đang tải bộ dịch, chỉ lần đầu… (bấm để tắt)"
-            "playing" -> "Đang thuyết minh (bấm để tắt)"
-            "ad" -> "Chờ hết quảng cáo… (bấm để tắt)"
-            "waiting" -> "Mở một video để nghe thuyết minh"
-            else -> "$detail Bấm để thử lại."
-        }
-        if (narrating) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    private fun showStatus(state: String, detail: String) {
+        this.state = state
+        this.detail = detail
+        showNarration()
+        keepScreenOn()
     }
+
+    private fun showNarration() {
+        val possible = engine != null && isVideoSite(page.url.orEmpty())
+        ui.narrate.isVisible = possible
+        ui.narrate.text = when (state) {
+            "off" -> "Bật"
+            "error" -> "Thử lại"
+            else -> "Tắt"
+        }
+        ui.status.text = if (!possible) "Trang này chưa có thuyết minh" else when (state) {
+            "off" -> "Thuyết minh đang tắt"
+            "loading" -> "Đang lấy phụ đề…"
+            "preparing" -> "Đang dịch, chờ một chút…"
+            "downloading" -> "Đang tải bộ dịch, chỉ lần đầu…"
+            "playing" -> "Đang thuyết minh"
+            "ad" -> "Chờ hết quảng cáo…"
+            "waiting" -> "Chọn một video để nghe thuyết minh"
+            else -> detail
+        }
+    }
+
+    private fun keepScreenOn() {
+        val watching = !ui.start.root.isVisible && state !in setOf("off", "error", "waiting")
+        if (watching) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun pauseVideos() = page.evaluateJavascript("window.__thuyetMinh?.({ op: 'pause' }); document.querySelectorAll('video').forEach((v) => v.pause())", null)
 
     private fun setDesktop(on: Boolean) {
         desktop = on
@@ -249,23 +382,41 @@ class MainActivity : ComponentActivity() {
         ui.desktop.setColorFilter(getColor(if (on) R.color.accent else android.R.color.white))
     }
 
-    private fun chooseSettings() = SettingsDialog(
+    private fun chooseSettings(title: String, parts: List<SettingsDialog.Part>) = SettingsDialog(
         context = this,
+        title = title,
+        parts = parts,
         store = store,
         voices = VOICES,
         voice = voice(),
         keepOriginal = keepOriginal(),
         translator = translator(),
-        onVoice = { prefs.edit { putString("voice", it) }; sendSettings() },
-        onKeepOriginal = { prefs.edit { putBoolean("original", it) }; sendSettings() },
+        onVoice = {
+            prefs.edit { putString("voice", it) }
+            sendSettings()
+            if (ui.start.root.isVisible) engine?.send("t" to "preview") // nghe thử ngay
+            showSettings()
+        },
+        onKeepOriginal = ::keepOriginal,
         onDownload = { store.download(it); watchDownloads.run() },
-        onTranslator = { prefs.edit { putString("translator", it) }; sendSettings() },
+        onTranslator = {
+            prefs.edit { putString("translator", it) }
+            sendSettings()
+            showSettings()
+        },
     ).show()
+
+    private val videoSites by lazy { sites.filter { it.narrated }.flatMap { it.hosts }.map { "https://$it" }.toSet() }
+    private fun isVideoSite(url: String) = Uri.parse(url).let { "${it.scheme}://${it.host}" } in videoSites
 
     private fun voice() = prefs.getString("voice", null) ?: VOICES[0].first
     /** Bộ dịch được chọn; chưa tải xong thì app vẫn dùng bộ dịch của máy. */
     private fun translator() = prefs.getString("translator", null) ?: "system"
     private fun keepOriginal() = prefs.getBoolean("original", true)
+    private fun keepOriginal(on: Boolean) {
+        prefs.edit { putBoolean("original", on) }
+        sendSettings()
+    }
 
     private fun sendSettings() {
         engine?.applySettings(voice(), if (keepOriginal()) 0.15 else 0.0, store.models.find { it.id == translator() && store.isReady(it) })
@@ -281,12 +432,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        linkOf(intent)?.let(page::loadUrl)
+        linkOf(intent)?.let(::open)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         page.saveState(outState)
+        outState.putBoolean("home", ui.start.root.isVisible)
     }
 
     override fun onStart() {
@@ -294,11 +446,12 @@ class MainActivity : ComponentActivity() {
         watchDownloads.run()
     }
 
-    /** Mô hình tải xong lúc hộp cài đặt đã đóng thì vẫn phải được kiểm tra và dùng ngay. */
+    /** Mô hình tải xong lúc hộp cài đặt đã đóng thì vẫn phải được kiểm tra và dùng ngay. Cũng vẽ lại phần trăm ở màn hình chính. */
     private val watchDownloads = object : Runnable {
         override fun run() {
             ui.root.removeCallbacks(this)
-            if (store.models.count { store.state(it).let { s -> s is ModelStore.State.Downloading || s is ModelStore.State.Checking } } > 0) ui.root.postDelayed(this, 3000)
+            showSettings()
+            if (store.models.count { store.state(it).let { s -> s is ModelStore.State.Downloading || s is ModelStore.State.Checking } } > 0) ui.root.postDelayed(this, 1000)
         }
     }
 
@@ -306,7 +459,7 @@ class MainActivity : ComponentActivity() {
         ui.root.removeCallbacks(watchDownloads)
         super.onStop()
         // Bản thử chưa đọc trong nền: dừng cả hình lẫn tiếng.
-        page.evaluateJavascript("document.querySelectorAll('video').forEach((v) => v.pause())", null)
+        pauseVideos()
     }
 
     override fun onDestroy() {
@@ -316,8 +469,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val HOME = "https://m.youtube.com/"
-        private val VIDEO_SITES = setOf("https://www.youtube.com", "https://m.youtube.com")
         private val VOICES = listOf(
             "mai-anh" to "Mai Anh (nữ, miền Bắc)",
             "duc-tri" to "Đức Trí (nam, miền Bắc)",
@@ -325,12 +476,10 @@ class MainActivity : ComponentActivity() {
             "adam" to "Adam (nam, miền Nam)",
         )
 
-        private fun isVideoSite(url: String) = Uri.parse(url).let { "${it.scheme}://${it.host}" } in VIDEO_SITES
-
-        fun addressOf(text: String): String = when {
+        fun addressOf(text: String, search: String = "https://www.google.com/search?q="): String = when {
             text.startsWith("http://") || text.startsWith("https://") -> text
             !text.contains(' ') && Patterns.WEB_URL.matcher(text).matches() -> "https://$text"
-            else -> "https://www.google.com/search?q=${Uri.encode(text)}"
+            else -> search + Uri.encode(text)
         }
     }
 }

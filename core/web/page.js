@@ -9,7 +9,7 @@
   const post = (message) => bridge.postMessage(JSON.stringify(message));
 
   const captions = new Map(); // mã video -> [{ lang, kind, body }]
-  let active = false, hold = false, videoId = null, wanted = null, askedAt = 0, asks = 0, sent = false;
+  let active = false, hold = false, videoId, wanted = null, askedAt = 0, asks = 0, sent = false;
   let original = null, level = 0.15, overlay = null, style = null;
 
   // ---- Phụ đề: nghe các yêu cầu timedtext của trình phát
@@ -176,6 +176,11 @@
       v.play().catch(() => {});
     }
   }
+  /** Người xem rời trang video: dừng, và lát nữa chuẩn bị xong cũng không tự chạy lại. */
+  function pause() {
+    setHold.resume = false;
+    video()?.pause();
+  }
   document.addEventListener('play', (e) => { // người xem bấm phát lúc đang chờ: nhớ lại, có tiếng thì chạy
     if (hold && e.target === video() && !isAd()) {
       setHold.resume = true;
@@ -187,13 +192,14 @@
     if (command.op === 'start') start();
     else if (command.op === 'stop') stop();
     else if (command.op === 'hold') setHold(command.on);
+    else if (command.op === 'pause') pause();
     else if (command.op === 'subtitle') subtitle(command.text);
     else if (command.op === 'level') level = command.value;
   };
 
   setInterval(() => {
     const id = currentId();
-    if (id !== videoId) {
+    if (id !== videoId) { // lần đầu cũng báo, để bộ thuyết minh quên video của trang trước
       if (active) stop();
       videoId = id;
       post({ t: 'video', videoId });

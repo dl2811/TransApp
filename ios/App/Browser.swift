@@ -12,21 +12,34 @@ struct Voice: Identifiable, Hashable {
     ]
 }
 
+/// Một mục của core/web/sites.json.
+struct Site: Identifiable, Decodable {
+    let id, name, about, color: String
+    let url: URL
+    let narrated: Bool?
+    let hosts: [String]?
+
+    static let all: [Site] = (try? JSONDecoder().decode([Site].self, from: Data(contentsOf: CoreFiles.root.appendingPathComponent("sites.json")))) ?? []
+}
+
 @MainActor
 final class Browser: NSObject, ObservableObject {
-    static let home = URL(string: "https://m.youtube.com/")!
-    private static let videoSites: Set<String> = ["www.youtube.com", "m.youtube.com"]
+    private static let videoSites = Set(Site.all.flatMap { $0.narrated == true ? $0.hosts ?? [] : [] })
 
     @Published var address = ""
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
     @Published private(set) var progress = 0.0
-    @Published private(set) var narrating = false
-    @Published private(set) var showsButton = false
-    @Published private(set) var buttonText = ""
+    @Published private(set) var showsHome = true
+    @Published private(set) var state = "off"
+    @Published private(set) var detail = ""
+    private var wantsNarration = false // chọn một trang có thuyết minh ở màn hình chính là bật luôn
     @Published private(set) var desktop = UserDefaults.standard.bool(forKey: "desktop")
     @Published var voice = UserDefaults.standard.string(forKey: "voice") ?? Voice.all[0].id {
-        didSet { saveSettings() }
+        didSet {
+            saveSettings()
+            if showsHome { engine.send(["t": "preview"]) } // nghe thử ngay
+        }
     }
     // iOS không cho trang đổi âm lượng video, nên khi giữ tiếng gốc thì trang tự chuyển sang tắt tiếng.
     @Published var keepOriginal = UserDefaults.standard.object(forKey: "original") as? Bool ?? true {
@@ -64,10 +77,14 @@ final class Browser: NSObject, ObservableObject {
         page.allowsBackForwardNavigationGestures = true
 
         engine.toPage = { [weak self] in self?.page.evaluateJavaScript("window.__thuyetMinh?.(\($0)); null") }
-        engine.onStatus = { [weak self] in self?.show(state: $0, detail: $1, hasVideo: $2) }
-        engine.onReady = { [weak self] in self?.sendSettings() }
+        engine.onStatus = { [weak self] in self?.show(state: $0, detail: $1) }
+        engine.onReady = { [weak self] in
+            guard let self else { return }
+            self.sendSettings()
+            if self.wantsNarration { self.engine.send(["t": "enable"]) }
+        }
         engine.onCrash = { [weak self] in
-            self?.show(state: "off", detail: "", hasVideo: false)
+            self?.show(state: "off", detail: "")
             self?.page.reload()
         }
         engine.onTranslate = { [weak self] job, use in self?.translate(job, use) }
@@ -80,11 +97,54 @@ final class Browser: NSObject, ObservableObject {
             page.observe(\.canGoForward) { [weak self] page, _ in Task { @MainActor in self?.canGoForward = page.canGoForward } },
             page.observe(\.estimatedProgress) { [weak self] page, _ in Task { @MainActor in self?.progress = page.estimatedProgress } },
         ]
-        show(state: "off", detail: "", hasVideo: false)
-        goHome()
     }
 
-    func goHome() { page.load(URLRequest(url: Self.home)) }
+    /// Trang đang mở có thuyết minh được không.
+    var canNarrate: Bool { Self.videoSites.contains(URL(string: address)?.host ?? "") }
+    var isOff: Bool { state == "off" || state == "error" }
+    var statusText: String {
+        guard canNarrate else { return "Trang này chưa có thuyết minh" }
+        return switch state {
+        case "off": "Thuyết minh đang tắt"
+        case "loading": "Đang lấy phụ đề…"
+        case "preparing": "Đang dịch, chờ một chút…"
+        case "downloading": "Đang tải bộ dịch, chỉ lần đầu…"
+        case "playing": "Đang thuyết minh"
+        case "ad": "Chờ hết quảng cáo…"
+        case "waiting": "Chọn một video để nghe thuyết minh"
+        default: detail
+        }
+    }
+
+    /// Mở một trang từ màn hình chính, hoặc từ app khác.
+    func start(_ url: URL) {
+        page.load(URLRequest(url: url))
+        resume()
+        narrate(true)
+    }
+
+    /// Ô tìm ở màn hình chính: chữ thường thì tìm trên YouTube.
+    func find(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty, let url = Self.url(for: text, search: "https://m.youtube.com/results", key: "search_query") { start(url) }
+    }
+
+    func goHome() {
+        pauseVideos()
+        showsHome = true
+        keepScreenOn()
+    }
+
+    func resume() {
+        showsHome = false
+        engine.send(["t": "quiet"])
+        keepScreenOn()
+    }
+
+    func pauseVideos() {
+        page.evaluateJavaScript("window.__thuyetMinh?.({ op: 'pause' }); null")
+        page.pauseAllMediaPlayback()
+    }
 
     func open(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,15 +152,18 @@ final class Browser: NSObject, ObservableObject {
         if let url = Self.url(for: text) { page.load(URLRequest(url: url)) }
     }
 
-    static func url(for text: String) -> URL? {
+    static func url(for text: String, search: String = "https://www.google.com/search", key: String = "q") -> URL? {
         if text.hasPrefix("http://") || text.hasPrefix("https://") { return URL(string: text) }
         if !text.contains(" "), text.contains("."), let url = URL(string: "https://\(text)"), url.host != nil { return url }
-        var search = URLComponents(string: "https://www.google.com/search")!
-        search.queryItems = [URLQueryItem(name: "q", value: text)]
-        return search.url
+        var result = URLComponents(string: search)!
+        result.queryItems = [URLQueryItem(name: key, value: text)]
+        return result.url
     }
 
-    func toggleNarration() { engine.send(["t": narrating ? "disable" : "enable"]) }
+    func narrate(_ on: Bool) {
+        wantsNarration = on
+        engine.send(["t": on ? "enable" : "disable"])
+    }
 
     func toggleDesktop() {
         desktop.toggle()
@@ -135,20 +198,14 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    private func show(state: String, detail: String, hasVideo: Bool) {
-        narrating = state != "off" && state != "error"
-        showsButton = hasVideo || narrating
-        buttonText = switch state {
-        case "off": "Bật thuyết minh"
-        case "loading": "Đang lấy phụ đề… (bấm để tắt)"
-        case "preparing": "Đang dịch, chờ một chút… (bấm để tắt)"
-        case "downloading": "Đang tải bộ dịch, chỉ lần đầu… (bấm để tắt)"
-        case "playing": "Đang thuyết minh (bấm để tắt)"
-        case "ad": "Chờ hết quảng cáo… (bấm để tắt)"
-        case "waiting": "Mở một video để nghe thuyết minh"
-        default: "\(detail) Bấm để thử lại."
-        }
-        UIApplication.shared.isIdleTimerDisabled = narrating
+    private func show(state: String, detail: String) {
+        self.state = state
+        self.detail = detail
+        keepScreenOn()
+    }
+
+    private func keepScreenOn() {
+        UIApplication.shared.isIdleTimerDisabled = !showsHome && !isOff && state != "waiting"
     }
 }
 

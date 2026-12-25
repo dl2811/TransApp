@@ -96,6 +96,9 @@ class Engine(
         send("t" to "settings", "voice" to voice, "level" to level, "translator" to model?.json)
     }
 
+    /** Ngắt câu nghe thử khi vào xem video. */
+    fun quiet() = send("t" to "quiet")
+
     fun close() {
         closed = true
         player.stop()

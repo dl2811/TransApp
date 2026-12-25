@@ -6,7 +6,7 @@ struct ThuyetMinhApp: App {
 
     var body: some Scene {
         WindowGroup {
-            BrowserView(browser: browser)
+            RootView(browser: browser)
         }
     }
 }

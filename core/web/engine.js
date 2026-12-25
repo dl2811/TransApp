@@ -13,7 +13,8 @@ const post = (message) => {
 const SYSTEM = { id: 'system', engine: 'system' };
 let translator = SYSTEM; // bộ dịch người dùng chọn và đã tải xong, một mục của models.json
 let mozilla = null;
-let enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, tts = null, counter = 0;
+// wanted: người xem muốn nghe. enabled: đang làm cho video này; một video lỗi thì chỉ video đó thôi.
+let wanted = false, enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, tts = null, counter = 0, previews = 0;
 const waiting = new Map(); // số thứ tự -> lời hứa của bản dịch
 
 function base64(samples) {
@@ -90,12 +91,12 @@ const narrator = new Narrator({
 
 const handlers = {
   enable() {
-    enabled = true;
+    wanted = enabled = true;
     if (videoId) startPage();
     else status('waiting');
   },
   disable() {
-    enabled = false;
+    wanted = enabled = false;
     narrator.stop();
     post({ to: 'page', op: 'stop' });
     status('off');
@@ -115,6 +116,16 @@ const handlers = {
       narrator.forgetTranslations();
     }
   },
+  /** Nghe thử giọng đang chọn, lúc không có video nào chạy. */
+  async preview() {
+    const mine = (previews += 1);
+    tts ??= ViVut.load();
+    const sound = await (await tts).speak('Xin chào, tôi sẽ thuyết minh video cho bạn.', { voice, speed: 1 });
+    if (mine === previews) post({ to: 'audio', op: 'play', delay: 0, pcm: base64(sound.samples) });
+  },
+  quiet() {
+    previews += 1;
+  },
   translated(message) {
     const wait = waiting.get(message.id);
     waiting.delete(message.id);
@@ -124,6 +135,7 @@ const handlers = {
   // Từ trang video. Đang bật thì giữ nguyên khi người xem sang video khác hay về trang chủ.
   video(message) {
     videoId = message.videoId;
+    enabled = wanted;
     narrator.stop();
     if (enabled && videoId) startPage();
     else status(enabled ? 'waiting' : 'off');

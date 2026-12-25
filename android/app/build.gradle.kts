@@ -12,8 +12,8 @@ android {
         applicationId = "vn.thuyetminh.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } // x86_64 chỉ để chạy máy giả lập
         externalNativeBuild {

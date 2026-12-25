@@ -1,8 +1,8 @@
 # Thuyết Minh
 
-Trình duyệt cho Android và iOS, dịch video nước ngoài và đọc bản dịch tiếng Việt khớp với hình. Phi thương mại.
+Ứng dụng Android và iOS dịch video nước ngoài và đọc bản dịch tiếng Việt khớp với hình. Mở app là thấy danh sách trang để xem và phần cài đặt; trang được mở ngay trong app. Phi thương mại.
 
-**Đây là bản thử đầu tiên.** Bản này hỗ trợ video YouTube có phụ đề (soạn tay hoặc tự động). Video không có phụ đề và các trang khác chưa được hỗ trợ.
+**Đây là bản thử.** Bản này hỗ trợ video YouTube có phụ đề (soạn tay hoặc tự động). Video không có phụ đề và các trang khác chưa được hỗ trợ.
 
 ## Cách hoạt động
 
@@ -10,7 +10,7 @@ Mọi thứ chạy trên điện thoại, không có máy chủ riêng.
 
 1. `core/web/page.js` được chèn vào trang YouTube, đọc phụ đề mà trình phát của trang tự tải về và báo giờ của video.
 2. `core/web/engine.js` chạy trong một WebView ẩn: gộp phụ đề thành câu (`cues.js`), nhờ phần gốc dịch, tạo tiếng bằng [ViVút](https://github.com/toantranct/vivut-tts), rồi quyết định lúc nào đọc câu nào (`narrator.js`). Chưa làm kịp thì cho video chờ.
-3. Phần gốc (`android/`, `ios/`) lo giao diện trình duyệt, dịch và phát tiếng.
+3. Phần gốc (`android/`, `ios/`) lo giao diện, dịch và phát tiếng. Danh sách trang nằm ở `core/web/sites.json`; trang có `narrated` thì được chèn `page.js`.
 
 ## Bộ dịch
 
