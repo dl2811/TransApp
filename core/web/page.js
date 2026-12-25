@@ -18,17 +18,19 @@
     // Quảng cáo chiếu trong cùng thẻ video thì độ dài khác hẳn video thật.
     const isAd = () => site.isAd() || (length > 0 && length < Infinity && Number.isFinite(video()?.duration) && Math.abs(video().duration - length) > 3);
 
-    // Tiếng gốc. iOS không cho trang đổi âm lượng, khi đó chỉ tắt được tiếng.
+    // Tiếng gốc. iPhone không cho trang đổi âm lượng: gán xong đọc lại vẫn đúng, một lúc sau mới trở về như cũ, nên phải đợi
+    // nhịp sau mới biết. Khi đó tiếng gốc do phần gốc của app lo, trang chỉ tắt tiếng nếu người xem chọn tắt hẳn.
     function duck() {
       const v = video();
       if (!v || isAd()) return restore();
       if (!original || original.v !== v) original = { v, volume: v.volume, muted: v.muted };
-      if (level > 0 && !original.fixed) {
-        if (Math.abs(v.volume - level) > 0.01) v.volume = level;
-        if (Math.abs(v.volume - level) > 0.01) original.fixed = true;
+      if (level > 0 && !original.fixed && Math.abs(v.volume - level) > 0.01) {
+        if (original.asked === level && original.asks++ > 3) original.fixed = true;
+        else if (original.asked !== level) [original.asked, original.asks] = [level, 0];
+        v.volume = level;
       }
-      if (level === 0 || original.fixed) { if (!v.muted) v.muted = true; }
-      else if (v.muted !== original.muted) v.muted = original.muted;
+      const muted = level === 0 || original.muted;
+      if (v.muted !== muted) v.muted = muted;
     }
     function restore() {
       if (!original) return;

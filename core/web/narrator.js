@@ -14,6 +14,25 @@ const FASTEST = 1.6; // đọc nhanh hơn nữa thì khó nghe
 const SOON = 0.3; // báo trước cho máy phát, lớn hơn nhịp báo giờ 0,25 giây của trang
 const TOO_LATE = 2.5; // giọng đọc trễ hơn hình chừng này thì cho hình chờ
 
+/** Chia câu dài thành các đoạn vừa một dòng trên hình, ưu tiên ngắt sau dấu câu. */
+export function subtitleParts(text, max = 42) {
+  const count = Math.ceil(text.length / max), aim = text.length / count, parts = [];
+  let part = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const longer = part ? `${part} ${word}` : word;
+    const full = longer.length > max || (part.length >= aim * 0.55 && /[,;:.!?…]$/.test(part)) || (parts.length < count - 1 && part.length >= aim);
+    if (part && full) {
+      parts.push(part);
+      part = word;
+    } else {
+      part = longer;
+    }
+  }
+  if (part && parts.length && part.length < 10 && parts.at(-1).length + part.length < max + 8) parts.push(`${parts.pop()} ${part}`);
+  else if (part) parts.push(part);
+  return parts;
+}
+
 export class Narrator {
   constructor({ translate, synth, audio, page, status, clock = () => performance.now() / 1000 }) {
     Object.assign(this, { translate, synth, audio, page, status, clock });
@@ -35,6 +54,7 @@ export class Narrator {
     this.rate = 1;
     this.shown = '';
     this.shownUntil = 0;
+    this.speaking = null; // các đoạn phụ đề của câu đang đọc
     this.run = (this.run ?? 0) + 1; // việc của lần chạy trước tự bỏ
     this.pumping = false;
   }
@@ -118,7 +138,7 @@ export class Narrator {
       this.paused = this.busyUntil - now;
       this.audio.pause();
     } else if (playing && this.paused !== null) {
-      this.busyUntil = now + this.paused;
+      this.busyUntil = this.shownUntil = now + this.paused;
       this.paused = null;
       this.audio.resume();
     }
@@ -127,6 +147,7 @@ export class Narrator {
   #speak(time, playing, now) {
     if (this.paused !== null) return;
     if (now >= this.shownUntil) this.#show('');
+    else if (now < this.busyUntil) this.#showPart(now);
     if (this.starting) {
       if (!this.#readyFrom(time)) {
         this.#hold(true);
@@ -157,7 +178,8 @@ export class Narrator {
       this.audio.play(cue.clip.samples, delay);
       this.busyUntil = now + delay + cue.clip.duration;
       this.shownUntil = this.busyUntil;
-      this.#show(cue.vi);
+      this.speaking = { parts: subtitleParts(cue.vi), duration: cue.clip.duration };
+      this.#showPart(now);
     }
     cue.clip = null; // tua lại thì tạo lại, nhanh hơn giữ trong bộ nhớ
   }
@@ -172,6 +194,13 @@ export class Narrator {
     if (on === this.holding) return;
     this.holding = on;
     this.page.hold(on);
+  }
+
+  /** Hiện đoạn ứng với chỗ đang đọc, chia thời gian theo số ký tự. */
+  #showPart(now) {
+    const { parts, duration } = this.speaking, total = parts.reduce((sum, p) => sum + p.length, 0);
+    let left = Math.max(0, 1 - (this.busyUntil - now) / duration) * total;
+    this.#show(parts.find((p) => (left -= p.length) < 0) ?? parts.at(-1));
   }
 
   #show(text) {

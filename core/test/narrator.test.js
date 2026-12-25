@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Narrator } from '../web/narrator.js';
+import { Narrator, subtitleParts } from '../web/narrator.js';
 
 /** Video và đồng hồ giả: mỗi nhịp 0,25 giây, video chỉ chạy khi không bị bắt chờ. */
 function world({ cues, seconds = 1, translate, latency = 0 }) {
-  const w = { now: 0, time: 0, playing: true, held: false, rate: 1, ad: false, plays: [], log: [], states: [] };
+  const w = { now: 0, time: 0, playing: true, held: false, rate: 1, ad: false, plays: [], log: [], subtitles: [], states: [] };
   w.narrator = new Narrator({
     clock: () => w.now,
     translate: translate ?? (async (texts) => texts.map((t) => `vi ${t}`)),
@@ -13,7 +13,7 @@ function world({ cues, seconds = 1, translate, latency = 0 }) {
       return { samples: new Float32Array(1), duration: seconds / speed };
     },
     audio: { play: (_, delay) => w.plays.push({ wall: w.now + delay, video: w.time + delay * w.rate }), pause: () => w.log.push('pause'), resume: () => w.log.push('resume'), stop: () => w.log.push('stop') },
-    page: { hold: (on) => (w.held = on), subtitle: (t) => t && (w.shown = t) },
+    page: { hold: (on) => (w.held = on), subtitle: (t) => t && (w.shown = t, w.subtitles.push(t)) },
     status: (s, d) => w.states.push(d ? `${s}: ${d}` : s),
   });
   w.run = async (duration) => {
@@ -109,4 +109,21 @@ test('lỗi dịch thì thả hình và báo lỗi', async () => {
   await w.run(1);
   assert.equal(w.held, false);
   assert.equal(w.states.at(-1), 'error: chưa tải bộ dịch');
+});
+
+test('phụ đề hiện từng đoạn ngắn theo giọng đọc', async () => {
+  const text = 'Vì vậy, tôi đã ném một mảnh vải kỹ thuật số lên kính thiên văn Hubble, nhiều lần liên tiếp cho đến khi tôi làm đúng.';
+  const parts = subtitleParts(text);
+  assert.equal(parts.join(' '), text);
+  assert.ok(parts.length >= 3 && parts.every((p) => p.length <= 50), parts.join(' | '));
+  assert.deepEqual(subtitleParts('Kể cả ánh sáng.'), ['Kể cả ánh sáng.']);
+  const w = world({ cues: every(9, 1), seconds: 6, translate: async () => [text] });
+  await w.run(5);
+  w.playing = false; // dừng giữa câu thì giữ nguyên đoạn đang hiện
+  const shown = w.shown;
+  await w.run(5);
+  assert.equal(w.shown, shown);
+  w.playing = true;
+  await w.run(5);
+  assert.deepEqual(w.subtitles, parts);
 });

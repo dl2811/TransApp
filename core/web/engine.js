@@ -14,12 +14,18 @@ const SYSTEM = { id: 'system', engine: 'system' };
 let translator = SYSTEM; // bộ dịch người dùng chọn và đã tải xong, một mục của models.json
 let mozilla = null;
 // wanted: người xem muốn nghe. enabled: đang làm cho video này; một video lỗi thì chỉ video đó thôi.
-let wanted = false, enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, tts = null, counter = 0, previews = 0;
+let wanted = false, enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, loudness = 1, tts = null, counter = 0, previews = 0;
 const waiting = new Map(); // số thứ tự -> lời hứa của bản dịch
+
+/** Tăng âm lượng mà không rè: phần vượt quá 0,6 được nén dần về 1. */
+function louder(x) {
+  const size = Math.abs(x);
+  return size <= 0.6 ? x : Math.sign(x) * (0.6 + 0.4 * Math.tanh((size - 0.6) / 0.4));
+}
 
 function base64(samples) {
   const pcm = new Int16Array(samples.length);
-  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-1, Math.min(1, samples[i])) * 32767;
+  for (let i = 0; i < pcm.length; i++) pcm[i] = louder(samples[i] * loudness) * 32767;
   const bytes = new Uint8Array(pcm.buffer);
   let text = '';
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -103,6 +109,7 @@ const handlers = {
   },
   settings(message) {
     if (message.level !== level) post({ to: 'page', op: 'level', value: (level = message.level) });
+    loudness = message.loudness ?? 1;
     if (message.voice !== voice) {
       voice = message.voice;
       narrator.forgetClips();
