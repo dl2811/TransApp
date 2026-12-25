@@ -7,6 +7,7 @@ adb logcat -c
 result=$?
 cp -r app/build/outputs/androidTest-results out/ 2>/dev/null
 adb logcat -d > out/logcat.txt
+grep -E 'Bộ dịch|Câu đầu|FATAL' out/logcat.txt | sed 's/.*System.out: //'
 ./gradlew :app:installDebug
 adb shell am start -W -n vn.thuyetminh.browser/.MainActivity
 sleep 25

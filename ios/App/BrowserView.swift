@@ -99,6 +99,7 @@ struct BrowserView: View {
     private var settings: some View {
         NavigationStack {
             Form {
+                TranslatorSection(browser: browser, store: browser.store)
                 Picker("Giọng đọc", selection: $browser.voice) {
                     ForEach(Voice.all) { Text($0.name).tag($0.id) }
                 }

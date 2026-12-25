@@ -20,7 +20,16 @@ test('phụ đề tự động: ghép từng từ, có và không có dấu câu
   assert.deepEqual(toCues(auto('Hello everyone and welcome back. Today we will learn physics.')).map((c) => c.text),
     ['Hello everyone and welcome back.', 'Today we will learn physics.']);
   const long = toCues(auto(Array(100).fill('word').join(' ')));
-  assert.ok(long.length >= 4 && long.every((c) => c.text.length <= 125));
+  assert.ok(long.length >= 4 && long.every((c) => c.text.length <= 160));
+});
+
+test('phụ đề tự động không dấu câu: ngắt đúng đầu câu dù không có chỗ nghỉ', () => {
+  const text = 'plants need light to grow but too much sun can burn the leaves so you should move them to the shade when it gets really hot now let me show you how to water them';
+  assert.deepEqual(toCues(auto(text)).map((c) => c.text), [
+    'Plants need light to grow but too much sun can burn the leaves.',
+    'So you should move them to the shade when it gets really hot.',
+    'Now let me show you how to water them.',
+  ]);
 });
 
 test('bỏ sự kiện xuống dòng aAppend và bỏ phụ đề trống', () => {

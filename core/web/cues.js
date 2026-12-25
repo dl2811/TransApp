@@ -39,7 +39,7 @@ export function unitsOf(json3) {
   units.sort((a, b) => a.start - b.start);
   units.forEach((u, i) => {
     const next = units[i + 1]?.start ?? Infinity;
-    u.end = Math.max(u.start + 0.05, Math.min(u.end, next, auto ? u.start + 0.8 : Infinity));
+    u.end = Math.max(u.start + 0.05, Math.min(u.end, next, auto ? u.start + 0.15 + 0.05 * u.text.trim().length : Infinity));
   });
   return { units, auto };
 }
@@ -48,6 +48,7 @@ export function unitsOf(json3) {
 export function toCues(json3) {
   const { units, auto } = unitsOf(json3);
   const punctuated = units.filter((u) => SENTENCE_END.test(u.text.trim())).length >= Math.max(1, units.length / (auto ? 60 : 12));
+  if (auto && !punctuated && !units.some((u) => CJK.test(u.text))) return numbered(splitUnpunctuated(units));
   const cues = [];
   let cue = null;
   const flush = () => {
@@ -71,5 +72,44 @@ export function toCues(json3) {
     if (/[,;:，、；：]$/.test(cue.text) && (weight > 120 || length > 8)) return flush();
     if (!punctuated && ((gap > 0.35 && weight > 40) || weight > 110)) return flush();
   });
-  return cues.filter((c) => /[\p{L}\p{N}]/u.test(c.text)).map((c, id) => ({ id, ...c }));
+  return numbered(cues);
+}
+
+const numbered = (cues) => cues.filter((c) => /[\p{L}\p{N}]/u.test(c.text)).map((c, id) => ({ id, ...c }));
+
+// Tiếng Anh nói: câu mới hay bắt đầu bằng những từ này, và hiếm khi kết thúc bằng những từ kia.
+const STARTERS = new Set(('so and but now then okay ok alright well because if when what how why let here there this that these those '
+  + 'i you we they he she it the in on by before after see first second next finally also however').split(' '));
+const STRONG = /^(so|but|now|okay|ok|alright|well|let|here's|first|finally|however|then|i|if|and|by|before|see)('\w+)?$/;
+const DANGLING = new Set(('a an the of to in on at by for from with and or but so if is are was were be been am as than that this these those which who whose '
+  + 'my your his her its our their i you we they he she it not no very just really more most can could will would should may might must do does did '
+  + "have has had i'm you're we're they're it's that's there's what how why when where because while into about over under between now okay ok alright also then").split(' '));
+
+/**
+ * Phụ đề tự động không có dấu câu: chọn các chỗ ngắt sao cho mỗi đoạn dài vừa phải, ngắt ở chỗ nghỉ hơi, trước từ hay mở đầu
+ * câu và không bỏ lửng mạo từ, giới từ. Bộ dịch hiểu sai nhiều nhất là khi câu bị cắt ngang.
+ */
+function splitUnpunctuated(units) {
+  const words = units.map((u) => u.text.trim().toLowerCase()), n = words.length;
+  const cost = (i) => { // ngắt ngay trước từ thứ i
+    if (i === n) return 0;
+    const gap = units[i].start - units[i - 1].end;
+    if (gap > 1.2) return -8;
+    return 4 - Math.min(6, Math.max(0, gap) * 10) - (STRONG.test(words[i]) ? 2.5 : STARTERS.has(words[i]) ? 1 : 0) + (DANGLING.has(words[i - 1]) ? 6 : 0);
+  };
+  const best = [0], from = [0];
+  for (let i = 1; i <= n; i++) {
+    best[i] = Infinity;
+    for (let size = 1; size <= 30 && size <= i; size++) {
+      const total = best[i - size] + cost(i) + (size < 5 ? (5 - size) * 1.5 : 0) + (size > 16 ? (size - 16) * 0.6 : 0);
+      if (total < best[i]) [best[i], from[i]] = [total, i - size];
+    }
+  }
+  const cues = [];
+  for (let end = n; end > 0; end = from[end]) {
+    const part = units.slice(from[end], end);
+    const text = part.map((u) => u.text.trim()).join(' ').replace(/\bi\b/g, 'I');
+    cues.unshift({ start: part[0].start, end: part.at(-1).end, text: `${text[0].toUpperCase()}${text.slice(1)}.` });
+  }
+  return cues;
 }

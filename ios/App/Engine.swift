@@ -7,7 +7,7 @@ final class Engine: NSObject {
     var toPage: (String) -> Void = { _ in }
     var onStatus: (_ state: String, _ detail: String, _ hasVideo: Bool) -> Void = { _, _, _ in }
     var onReady: () -> Void = {}
-    var onTranslate: (TranslationJob) -> Void = { _ in }
+    var onTranslate: (_ job: TranslationJob, _ use: String) -> Void = { _, _ in }
     var onCrash: () -> Void = {}
     private let player = ClipPlayer()
 
@@ -44,7 +44,7 @@ final class Engine: NSObject {
         case "page": toPage(text)
         case "ui": onStatus(message["state"] as? String ?? "off", message["detail"] as? String ?? "", message["video"] as? Bool ?? false)
         case "translate":
-            onTranslate(TranslationJob(id: message["id"] as? Int ?? 0, language: message["lang"] as? String ?? "en", texts: message["texts"] as? [String] ?? []))
+            onTranslate(TranslationJob(id: message["id"] as? Int ?? 0, language: message["lang"] as? String ?? "en", texts: message["texts"] as? [String] ?? []), message["use"] as? String ?? "system")
         case "audio":
             switch message["op"] as? String {
             case "play":
@@ -87,8 +87,10 @@ final class CoreFiles: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url!
-        let file = Self.root.appendingPathComponent(url.path).standardizedFileURL
-        guard file.path.hasPrefix(Self.root.standardizedFileURL.path), let type = Self.types[file.pathExtension], let data = try? Data(contentsOf: file) else {
+        let isModel = url.path.hasPrefix("/models/")
+        let root = isModel ? ModelStore.root : Self.root
+        let file = root.appendingPathComponent(isModel ? String(url.path.dropFirst(8)) : url.path).standardizedFileURL
+        guard file.path.hasPrefix(root.standardizedFileURL.path), let type = isModel ? "application/octet-stream" : Self.types[file.pathExtension], let data = try? Data(contentsOf: file) else {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
         }

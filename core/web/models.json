@@ -1,0 +1,26 @@
+[
+  {
+    "id": "mozilla-en-vi",
+    "name": "Mozilla (nhẹ)",
+    "about": "Mô hình của Firefox, 28 MB. Chỉ dịch từ tiếng Anh. Nhanh, hợp với máy yếu, hay hơn mặc định một chút.",
+    "engine": "mozilla",
+    "languages": ["en"],
+    "files": [
+      { "name": "model.gz", "size": 24244705, "sha256": "0c0c339e218ca55ee577e4f0f800ba5bd0ad57f76ac940978e95663cf36bbe4a", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-vi/test_prompsit_Ep8JhBQ3QRizDT91JVy8KQ/exported/model.envi.intgemm.alphas.bin.gz" },
+      { "name": "lex.gz", "size": 2246027, "sha256": "12e8809c89d33dd1052c1619733d84fb7be9f49e5e72102e71fcf9f13c47737a", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-vi/test_prompsit_Ep8JhBQ3QRizDT91JVy8KQ/exported/lex.50.50.envi.s2t.bin.gz" },
+      { "name": "vocab.gz", "size": 400183, "sha256": "497f3de63d59fd9f89bafc5e215e5cc8a308981f49a94de813c8fd0490885e25", "url": "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-vi/test_prompsit_Ep8JhBQ3QRizDT91JVy8KQ/exported/vocab.envi.spm.gz" }
+    ]
+  },
+  {
+    "id": "hy-mt2-1.8b",
+    "name": "Hy-MT2 (hay nhất)",
+    "about": "Mô hình AI của Tencent, 1,1 GB. Dịch tự nhiên và sát nghĩa nhất, từ nhiều thứ tiếng. Cần máy khỏe, video có thể phải chờ lúc đầu.",
+    "engine": "llama",
+    "languages": ["en", "zh", "ja", "ko", "ru", "fr", "de", "es", "pt", "it", "tr", "ar", "th", "id", "ms", "tl", "hi", "pl", "cs", "nl", "km", "my", "fa", "gu", "ur", "te", "mr", "he", "bn", "ta", "uk"],
+    "minMemoryGB": 6,
+    "prompt": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into Vietnamese. Note that you should only output the translated result without any additional explanation:\n\n{text}<｜hy_Assistant｜>",
+    "files": [
+      { "name": "model.gguf", "size": 1133080448, "sha256": "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699", "url": "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/Hy-MT2-1.8B-Q4_K_M.gguf" }
+    ]
+  }
+]

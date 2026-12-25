@@ -13,7 +13,7 @@ function world({ cues, seconds = 1, translate, latency = 0 }) {
       return { samples: new Float32Array(1), duration: seconds / speed };
     },
     audio: { play: (_, delay) => w.plays.push({ wall: w.now + delay, video: w.time + delay * w.rate }), pause: () => w.log.push('pause'), resume: () => w.log.push('resume'), stop: () => w.log.push('stop') },
-    page: { hold: (on) => (w.held = on), subtitle: (t) => (w.shown = t) },
+    page: { hold: (on) => (w.held = on), subtitle: (t) => t && (w.shown = t) },
     status: (s, d) => w.states.push(d ? `${s}: ${d}` : s),
   });
   w.run = async (duration) => {
@@ -86,6 +86,22 @@ test('im lặng khi có quảng cáo và khi xem nhanh vẫn khớp', async () =
   await w.run(14);
   assert.equal(w.plays.length, 6);
   w.plays.forEach((p, i) => near(p.video, 1 + i * 3, 0.5));
+});
+
+test('đổi bộ dịch giữa chừng: câu chưa đọc được dịch lại, lỗi của bộ dịch cũ bị bỏ qua', async () => {
+  let engine = 'cũ', fail = null;
+  const w = world({ cues: every(3, 8), translate: (texts) => (engine === 'treo' ? new Promise((_, reject) => (fail = reject)) : Promise.resolve(texts.map((t) => `${engine} ${t}`))) });
+  await w.run(2);
+  assert.match(w.shown, /^cũ/);
+  engine = 'treo';
+  w.narrator.forgetTranslations();
+  await w.run(0.5);
+  engine = 'mới';
+  w.narrator.forgetTranslations();
+  fail(new Error('đã đóng'));
+  await w.run(4);
+  assert.match(w.shown, /^mới/);
+  assert.ok(!w.states.some((s) => s.startsWith('error')));
 });
 
 test('lỗi dịch thì thả hình và báo lỗi', async () => {

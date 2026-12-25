@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "vn.thuyetminh.browser"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "vn.thuyetminh.browser"
@@ -15,7 +16,20 @@ android {
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } // x86_64 chỉ để chạy máy giả lập
+        externalNativeBuild {
+            cmake {
+                abiFilters += listOf("arm64-v8a", "x86_64") // máy 32 bit không đủ bộ nhớ cho mô hình lớn
+                arguments += listOf(
+                    "-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared", "-DBUILD_SHARED_LIBS=ON", "-DGGML_NATIVE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_LLAMAFILE=OFF",
+                    // Một bản cho mỗi đời CPU, lúc chạy tự chọn bản nhanh nhất.
+                    "-DGGML_BACKEND_DL=ON", "-DGGML_CPU_ALL_VARIANTS=ON",
+                    "-DLLAMA_BUILD_COMMON=OFF", "-DLLAMA_BUILD_APP=OFF", "-DLLAMA_BUILD_TOOLS=OFF", "-DLLAMA_BUILD_EXAMPLES=OFF", "-DLLAMA_BUILD_TESTS=OFF", "-DLLAMA_BUILD_SERVER=OFF",
+                )
+            }
+        }
     }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
+    packaging { jniLibs.useLegacyPackaging = true } // llama.cpp dò các bản cho từng CPU trong thư mục thư viện
     signingConfigs {
         // Khóa thử nghiệm, để bản mới cài đè được bản cũ. Không dùng để phát hành.
         getByName("debug") { storeFile = file("debug.keystore") }

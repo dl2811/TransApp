@@ -1,6 +1,7 @@
 /** Chạy trong WebView ẩn của app. Nói chuyện với phần gốc bằng JSON; phần gốc chỉ chuyển tiếp, dịch và phát tiếng. */
 import { ViVut } from './vivut/index.js';
 import { toCues } from './cues.js';
+import { Mozilla } from './mozilla.js';
 import { Narrator } from './narrator.js';
 
 const post = (message) => {
@@ -9,6 +10,9 @@ const post = (message) => {
   else EngineBridge.postMessage(text);
 };
 
+const SYSTEM = { id: 'system', engine: 'system' };
+let translator = SYSTEM; // bộ dịch người dùng chọn và đã tải xong, một mục của models.json
+let mozilla = null;
 let enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, tts = null, counter = 0;
 const waiting = new Map(); // số thứ tự -> lời hứa của bản dịch
 
@@ -36,12 +40,12 @@ const startPage = () => {
   post({ to: 'page', op: 'start' });
 };
 
-const narrator = new Narrator({
-  translate: (texts, lang) => new Promise((resolve, reject) => {
+function askNative(texts, lang, use) {
+  return new Promise((resolve, reject) => {
     const id = ++counter;
-    // Dịch bình thường chỉ mất vài giây. Lâu hơn là máy đang tải bộ dịch của ngôn ngữ này.
-    const slow = setTimeout(() => shown === 'preparing' && status('downloading'), 6000);
-    const lost = setTimeout(() => handlers.translated({ id, error: 'Tải bộ dịch quá lâu. Hãy kiểm tra mạng.' }), 180000);
+    // Bộ dịch của máy chỉ mất vài giây. Lâu hơn là máy đang tải ngôn ngữ này.
+    const slow = setTimeout(() => use === SYSTEM && shown === 'preparing' && status('downloading'), 6000);
+    const lost = setTimeout(() => handlers.translated({ id, error: use === SYSTEM ? 'Tải bộ dịch quá lâu. Hãy kiểm tra mạng.' : 'Máy dịch quá chậm. Hãy chọn bộ dịch nhẹ hơn.' }), 180000);
     const done = (settle) => (value) => {
       clearTimeout(slow);
       clearTimeout(lost);
@@ -54,8 +58,18 @@ const narrator = new Narrator({
       }),
       reject: done(reject),
     });
-    post({ to: 'translate', id, lang, texts });
-  }),
+    post({ to: 'translate', id, lang, texts, use: use.id });
+  });
+}
+
+const narrator = new Narrator({
+  translate: (texts, lang) => {
+    // Mô hình được chọn không biết thứ tiếng này thì dùng bộ dịch có sẵn của máy.
+    const use = translator.languages?.includes(lang) ? translator : SYSTEM;
+    if (use.engine !== 'mozilla') return askNative(texts, lang, use);
+    mozilla ??= new Mozilla(`models/${use.id}`);
+    return mozilla.translate(texts);
+  },
   synth: async (text, speed) => {
     tts ??= ViVut.load();
     const sound = await (await tts).speak(text, { voice, speed });
@@ -91,6 +105,14 @@ const handlers = {
     if (message.voice !== voice) {
       voice = message.voice;
       narrator.forgetClips();
+    }
+    const chosen = message.translator ?? SYSTEM;
+    if (chosen.id !== translator.id) {
+      translator = chosen;
+      mozilla?.close(new Error('Đã đổi bộ dịch'));
+      mozilla = null;
+      narrator.batch = chosen.engine === 'llama' ? 1 : 6; // mô hình lớn dịch chậm: xong câu nào đọc câu đó
+      narrator.forgetTranslations();
     }
   },
   translated(message) {

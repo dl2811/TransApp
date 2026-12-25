@@ -10,7 +10,6 @@
  */
 const AHEAD = 90; // chuẩn bị trước bao nhiêu giây
 const START_WITH = 12; // có sẵn bao nhiêu giây thì cho video chạy
-const BATCH = 6;
 const FASTEST = 1.6; // đọc nhanh hơn nữa thì khó nghe
 const SOON = 0.3; // báo trước cho máy phát, lớn hơn nhịp báo giờ 0,25 giây của trang
 const TOO_LATE = 2.5; // giọng đọc trễ hơn hình chừng này thì cho hình chờ
@@ -18,6 +17,7 @@ const TOO_LATE = 2.5; // giọng đọc trễ hơn hình chừng này thì cho h
 export class Narrator {
   constructor({ translate, synth, audio, page, status, clock = () => performance.now() / 1000 }) {
     Object.assign(this, { translate, synth, audio, page, status, clock });
+    this.batch = 6; // dịch mấy câu một lượt
     this.reset();
   }
 
@@ -51,6 +51,13 @@ export class Narrator {
     this.#hold(false);
     this.#show('');
     this.reset();
+  }
+
+  /** Đổi bộ dịch: dịch lại những câu chưa đọc. */
+  forgetTranslations() {
+    for (const c of this.cues.slice(this.next)) c.vi = null;
+    this.version = (this.version ?? 0) + 1;
+    this.forgetClips();
   }
 
   /** Đổi giọng: bỏ những câu đã tạo tiếng nhưng chưa đọc. */
@@ -185,9 +192,13 @@ export class Narrator {
         const silent = near.find((c) => !c.clip);
         if (!silent) break;
         if (silent.vi === null) {
-          const batch = near.filter((c) => c.vi === null).slice(0, BATCH);
-          const texts = await this.translate(batch.map((c) => c.text), this.lang);
+          const batch = near.filter((c) => c.vi === null).slice(0, this.batch);
+          const { version } = this;
+          const texts = await this.translate(batch.map((c) => c.text), this.lang).catch((error) => {
+            if (version === this.version) throw error;
+          });
           if (run !== this.run) return;
+          if (version !== this.version) continue; // bộ dịch vừa đổi
           if (texts.length !== batch.length) throw new Error('Bản dịch thiếu câu');
           batch.forEach((c, i) => (c.vi = texts[i].trim()));
           continue;
@@ -208,11 +219,11 @@ export class Narrator {
 
   async #clip(cue) {
     if (!/[\p{L}\p{N}]/u.test(cue.vi)) return { samples: new Float32Array(0), duration: 0 };
-    const generation = this.generation;
+    const generation = this.generation, text = cue.vi;
     const following = this.cues[cue.id + 1];
     const room = Math.max(0.8, ((following ? following.start : cue.end + 2) - cue.start) / this.rate);
-    let clip = await this.synth(cue.vi, 1);
-    if (clip.duration > room) clip = await this.synth(cue.vi, Math.min(FASTEST, (clip.duration / room) * 1.03));
+    let clip = await this.synth(text, 1);
+    if (clip.duration > room) clip = await this.synth(text, Math.min(FASTEST, (clip.duration / room) * 1.03));
     return generation === this.generation ? clip : null; // tốc độ hay giọng vừa đổi
   }
 }

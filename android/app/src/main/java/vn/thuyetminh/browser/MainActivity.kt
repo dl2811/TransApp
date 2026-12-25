@@ -1,7 +1,6 @@
 package vn.thuyetminh.browser
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -47,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private var desktop = false
     private var fullscreenView: View? = null
     private var fullscreenDone: WebChromeClient.CustomViewCallback? = null
+    private lateinit var store: ModelStore
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
             insets
         }
 
+        store = ModelStore(applicationContext)
+        store.onChange = ::sendSettings
         val capable = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
             WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         openPage(capable)
@@ -164,6 +166,7 @@ class MainActivity : ComponentActivity() {
     private fun openEngine() {
         engine = Engine(
             this,
+            store,
             toPage = { page.evaluateJavascript("window.__thuyetMinh?.($it)", null) },
             onStatus = ::showStatus,
             onReady = ::sendSettings,
@@ -246,27 +249,26 @@ class MainActivity : ComponentActivity() {
         ui.desktop.setColorFilter(getColor(if (on) R.color.accent else android.R.color.white))
     }
 
-    private fun chooseSettings() {
-        val names = VOICES.map { it.second }.toTypedArray()
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Giọng đọc")
-            .setSingleChoiceItems(names, VOICES.indexOfFirst { it.first == voice() }) { _, which ->
-                prefs.edit { putString("voice", VOICES[which].first) }
-                sendSettings()
-            }
-            .setNeutralButton(if (keepOriginal()) "Tắt hẳn tiếng gốc" else "Giữ tiếng gốc nho nhỏ") { _, _ ->
-                prefs.edit { putBoolean("original", !keepOriginal()) }
-                sendSettings()
-            }
-            .setPositiveButton("Xong", null)
-        dialog.show()
-    }
+    private fun chooseSettings() = SettingsDialog(
+        context = this,
+        store = store,
+        voices = VOICES,
+        voice = voice(),
+        keepOriginal = keepOriginal(),
+        translator = translator(),
+        onVoice = { prefs.edit { putString("voice", it) }; sendSettings() },
+        onKeepOriginal = { prefs.edit { putBoolean("original", it) }; sendSettings() },
+        onDownload = { store.download(it); watchDownloads.run() },
+        onTranslator = { prefs.edit { putString("translator", it) }; sendSettings() },
+    ).show()
 
     private fun voice() = prefs.getString("voice", null) ?: VOICES[0].first
+    /** Bộ dịch được chọn; chưa tải xong thì app vẫn dùng bộ dịch của máy. */
+    private fun translator() = prefs.getString("translator", null) ?: "system"
     private fun keepOriginal() = prefs.getBoolean("original", true)
 
     private fun sendSettings() {
-        engine?.send("t" to "settings", "voice" to voice(), "level" to if (keepOriginal()) 0.15 else 0.0)
+        engine?.applySettings(voice(), if (keepOriginal()) 0.15 else 0.0, store.models.find { it.id == translator() && store.isReady(it) })
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -287,7 +289,21 @@ class MainActivity : ComponentActivity() {
         page.saveState(outState)
     }
 
+    override fun onStart() {
+        super.onStart()
+        watchDownloads.run()
+    }
+
+    /** Mô hình tải xong lúc hộp cài đặt đã đóng thì vẫn phải được kiểm tra và dùng ngay. */
+    private val watchDownloads = object : Runnable {
+        override fun run() {
+            ui.root.removeCallbacks(this)
+            if (store.models.count { store.state(it).let { s -> s is ModelStore.State.Downloading || s is ModelStore.State.Checking } } > 0) ui.root.postDelayed(this, 3000)
+        }
+    }
+
     override fun onStop() {
+        ui.root.removeCallbacks(watchDownloads)
         super.onStop()
         // Bản thử chưa đọc trong nền: dừng cả hình lẫn tiếng.
         page.evaluateJavascript("document.querySelectorAll('video').forEach((v) => v.pause())", null)

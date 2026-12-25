@@ -33,7 +33,14 @@ final class Browser: NSObject, ObservableObject {
         didSet { saveSettings() }
     }
 
+    /// Bộ dịch được chọn; chưa tải xong thì app vẫn dùng bộ dịch của máy.
+    @Published var translator = UserDefaults.standard.string(forKey: "translator") ?? "system" {
+        didSet { saveSettings() }
+    }
+
     let page: WKWebView
+    let store = ModelStore()
+    private let llama = LlamaTranslator()
     let engine = Engine()
     let translations = TranslationQueue()
     private var observers: [NSKeyValueObservation] = []
@@ -63,7 +70,8 @@ final class Browser: NSObject, ObservableObject {
             self?.show(state: "off", detail: "", hasVideo: false)
             self?.page.reload()
         }
-        engine.onTranslate = { [weak self] in self?.translations.add($0) }
+        engine.onTranslate = { [weak self] job, use in self?.translate(job, use) }
+        store.onChange = { [weak self] in self?.sendSettings() }
         translations.onResult = { [weak self] in self?.engine.finish($0, $1) }
 
         observers = [
@@ -105,10 +113,27 @@ final class Browser: NSObject, ObservableObject {
     private func saveSettings() {
         UserDefaults.standard.set(voice, forKey: "voice")
         UserDefaults.standard.set(keepOriginal, forKey: "original")
+        UserDefaults.standard.set(translator, forKey: "translator")
         sendSettings()
     }
 
-    private func sendSettings() { engine.send(["t": "settings", "voice": voice, "level": keepOriginal ? 0.15 : 0]) }
+    private func sendSettings() {
+        let model = store.models.first { $0.id == translator && store.isReady($0) }
+        if model?.engine != "llama" { llama.close() } // trả lại hơn 1 GB bộ nhớ
+        engine.send(["t": "settings", "voice": voice, "level": keepOriginal ? 0.15 : 0, "translator": model?.json ?? NSNull()])
+    }
+
+    private func translate(_ job: TranslationJob, _ use: String) {
+        guard let model = store.models.first(where: { $0.id == use }), let part = model.parts.first else { return translations.add(job) }
+        Task {
+            do {
+                let texts = try await llama.translate(job.texts, path: store.file(model, part.name).path, prompt: model.prompt)
+                engine.finish(job.id, .success(texts))
+            } catch {
+                engine.finish(job.id, .failure(error))
+            }
+        }
+    }
 
     private func show(state: String, detail: String, hasVideo: Bool) {
         narrating = state != "off" && state != "error"

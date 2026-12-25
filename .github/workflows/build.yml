@@ -27,7 +27,7 @@ jobs:
           if-no-files-found: error
   android-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -43,6 +43,9 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_5
+          cores: 4
+          ram-size: 6144M
+          disk-size: 8G
           working-directory: android
           script: bash ../.github/emulator-test.sh
       - uses: actions/upload-artifact@v4

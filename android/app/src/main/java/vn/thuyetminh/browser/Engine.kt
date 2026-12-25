@@ -20,6 +20,7 @@ import org.json.JSONObject
 @SuppressLint("SetJavaScriptEnabled")
 class Engine(
     context: Context,
+    private val store: ModelStore,
     private val toPage: (String) -> Unit,
     private val onStatus: (state: String, detail: String, hasVideo: Boolean) -> Unit,
     private val onReady: () -> Unit,
@@ -28,10 +29,11 @@ class Engine(
     val view = WebView(context)
     private val player = ClipPlayer()
     private val translator = OnDeviceTranslator()
+    private val llama = LlamaTranslator(context)
     private var closed = false
 
     init {
-        val assets = WebViewAssetLoader.Builder().addPathHandler("/", WasmAssets(context)).build()
+        val assets = WebViewAssetLoader.Builder().addPathHandler("/", Files(context, store)).build()
         view.settings.javaScriptEnabled = true
         view.webViewClient = object : WebViewClientCompat() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = assets.shouldInterceptRequest(request.url)
@@ -73,26 +75,41 @@ class Engine(
             "translate" -> {
                 val id = message.getInt("id")
                 val texts = message.getJSONArray("texts").let { list -> List(list.length()) { list.getString(it) } }
-                translator.translate(texts, message.getString("lang")) { result ->
+                val done = { result: Result<List<String>> ->
                     result.fold(
                         { send("t" to "translated", "id" to id, "texts" to JSONArray(it)) },
                         { send("t" to "translated", "id" to id, "error" to it.message) },
                     )
                 }
+                val model = store.models.find { it.id == message.getString("use") }
+                if (model == null) {
+                    translator.translate(texts, message.getString("lang"), done)
+                } else {
+                    llama.translate(store.file(model, model.parts.single().name).path, model.prompt, texts, done)
+                }
             }
         }
+    }
+
+    fun applySettings(voice: String, level: Double, model: TranslationModel?) {
+        if (model?.engine != "llama") llama.close() // trả lại hơn 1 GB bộ nhớ
+        send("t" to "settings", "voice" to voice, "level" to level, "translator" to model?.json)
     }
 
     fun close() {
         closed = true
         player.stop()
         translator.close()
+        llama.close()
         view.destroy()
     }
 
-    /** Như AssetsPathHandler, nhưng nói đúng kiểu của tệp .wasm và .js trên mọi máy. */
-    private class WasmAssets(private val context: Context) : WebViewAssetLoader.PathHandler {
+    /** Tệp của core/web và các mô hình đã tải. Như AssetsPathHandler, nhưng nói đúng kiểu của .wasm và .js trên mọi máy. */
+    private class Files(private val context: Context, private val store: ModelStore) : WebViewAssetLoader.PathHandler {
         override fun handle(path: String): WebResourceResponse? {
+            if (path.startsWith("models/")) {
+                return store.served(path.removePrefix("models/"))?.let { WebResourceResponse("application/octet-stream", null, it.inputStream()) }
+            }
             val type = when (path.substringAfterLast('.')) {
                 "html" -> "text/html"
                 "js" -> "text/javascript"
