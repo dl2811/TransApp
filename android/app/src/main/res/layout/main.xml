@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bar">
+
+    <!-- WebView ẩn chạy bộ thuyết minh, nằm dưới các lớp khác. Phải có trên màn hình thì mới không bị làm chậm. -->
+    <FrameLayout android:id="@+id/engineHolder" android:layout_width="1dp" android:layout_height="1dp" />
+
+    <LinearLayout android:id="@+id/browser" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+
+        <EditText android:id="@+id/address" android:layout_width="match_parent" android:layout_height="40dp" android:layout_margin="8dp"
+            android:background="@drawable/field" android:hint="Tìm kiếm hoặc nhập địa chỉ" android:imeOptions="actionGo|flagNoExtractUi"
+            android:importantForAutofill="no" android:inputType="textUri" android:paddingHorizontal="16dp" android:selectAllOnFocus="true"
+            android:singleLine="true" android:textColor="#FFFFFF" android:textColorHint="#A0AAC8" android:textSize="15sp" />
+
+        <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="2dp" android:visibility="invisible" />
+
+        <FrameLayout android:id="@+id/pageHolder" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <TextView android:id="@+id/narrate" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal" android:layout_margin="12dp" android:background="@drawable/pill" android:elevation="6dp"
+                android:gravity="center" android:maxWidth="340dp" android:minHeight="48dp" android:paddingHorizontal="20dp" android:paddingVertical="8dp"
+                android:text="Bật thuyết minh" android:textColor="@color/bar" android:textSize="15sp" android:textStyle="bold" android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <ImageButton android:id="@+id/back" style="@style/BarButton" android:contentDescription="Quay lại" android:src="@drawable/ic_back" />
+            <ImageButton android:id="@+id/forward" style="@style/BarButton" android:contentDescription="Đi tới" android:src="@drawable/ic_forward" />
+            <ImageButton android:id="@+id/home" style="@style/BarButton" android:contentDescription="Trang chủ" android:src="@drawable/ic_home" />
+            <ImageButton android:id="@+id/reload" style="@style/BarButton" android:contentDescription="Tải lại" android:src="@drawable/ic_reload" />
+            <ImageButton android:id="@+id/desktop" style="@style/BarButton" android:contentDescription="Đổi giữa trang di động và trang máy tính" android:src="@drawable/ic_desktop" />
+            <ImageButton android:id="@+id/settings" style="@style/BarButton" android:contentDescription="Cài đặt giọng đọc" android:src="@drawable/ic_settings" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout android:id="@+id/fullscreen" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000" android:visibility="gone" />
+</FrameLayout>

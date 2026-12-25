@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+*.apk
+*.ipa
+*.xcodeproj
+.DS_Store
+.idea/
+node_modules/

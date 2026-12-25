@@ -1,0 +1,115 @@
+/** Chạy trong WebView ẩn của app. Nói chuyện với phần gốc bằng JSON; phần gốc chỉ chuyển tiếp, dịch và phát tiếng. */
+import { ViVut } from './vivut/index.js';
+import { toCues } from './cues.js';
+import { Narrator } from './narrator.js';
+
+const post = (message) => {
+  const text = JSON.stringify(message);
+  if (globalThis.webkit?.messageHandlers?.engine) webkit.messageHandlers.engine.postMessage(text);
+  else EngineBridge.postMessage(text);
+};
+
+let enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, tts = null, counter = 0;
+const waiting = new Map(); // số thứ tự -> lời hứa của bản dịch
+
+function base64(samples) {
+  const pcm = new Int16Array(samples.length);
+  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-1, Math.min(1, samples[i])) * 32767;
+  const bytes = new Uint8Array(pcm.buffer);
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+const status = (state, detail = '') => {
+  if (state === 'error') {
+    enabled = false;
+    post({ to: 'page', op: 'stop' });
+  }
+  post({ to: 'ui', state, detail, video: Boolean(videoId) });
+};
+const startPage = () => {
+  status('loading');
+  post({ to: 'page', op: 'level', value: level });
+  post({ to: 'page', op: 'start' });
+};
+
+const narrator = new Narrator({
+  translate: (texts, lang) => new Promise((resolve, reject) => {
+    const id = ++counter;
+    waiting.set(id, { resolve, reject });
+    post({ to: 'translate', id, lang, texts });
+  }),
+  synth: async (text, speed) => {
+    tts ??= ViVut.load();
+    const sound = await (await tts).speak(text, { voice, speed });
+    return { samples: sound.samples, duration: sound.duration };
+  },
+  audio: {
+    play: (samples, delay) => post({ to: 'audio', op: 'play', delay, pcm: base64(samples) }),
+    pause: () => post({ to: 'audio', op: 'pause' }),
+    resume: () => post({ to: 'audio', op: 'resume' }),
+    stop: () => post({ to: 'audio', op: 'stop' }),
+  },
+  page: {
+    hold: (on) => post({ to: 'page', op: 'hold', on }),
+    subtitle: (text) => post({ to: 'page', op: 'subtitle', text }),
+  },
+  status,
+});
+
+const handlers = {
+  enable() {
+    enabled = true;
+    if (videoId) startPage();
+    else status('waiting');
+  },
+  disable() {
+    enabled = false;
+    narrator.stop();
+    post({ to: 'page', op: 'stop' });
+    status('off');
+  },
+  settings(message) {
+    if (message.level !== level) post({ to: 'page', op: 'level', value: (level = message.level) });
+    if (message.voice !== voice) {
+      voice = message.voice;
+      narrator.forgetClips();
+    }
+  },
+  translated(message) {
+    const wait = waiting.get(message.id);
+    waiting.delete(message.id);
+    if (message.error) wait?.reject(new Error(message.error));
+    else wait?.resolve(message.texts);
+  },
+  // Từ trang video. Đang bật thì giữ nguyên khi người xem sang video khác hay về trang chủ.
+  video(message) {
+    videoId = message.videoId;
+    narrator.stop();
+    if (enabled && videoId) startPage();
+    else status(enabled ? 'waiting' : 'off');
+  },
+  captions(message) {
+    if (!enabled || message.videoId !== videoId) return;
+    let cues;
+    try {
+      cues = toCues(JSON.parse(message.body));
+    } catch {
+      return status('error', 'Không đọc được phụ đề của video này');
+    }
+    if (!cues.length) return status('error', 'Phụ đề của video này trống');
+    narrator.load(cues, message.lang);
+  },
+  problem(message) {
+    if (!enabled || message.videoId !== videoId) return;
+    narrator.stop();
+    status('error', message.text);
+  },
+  time(message) {
+    if (enabled && message.videoId === videoId) narrator.onTime(message);
+  },
+};
+
+globalThis.engineReceive = (message) => handlers[message.t]?.(message);
+post({ to: 'ready' });
