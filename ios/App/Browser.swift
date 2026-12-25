@@ -247,12 +247,16 @@ extension Browser: WKScriptMessageHandler {
 }
 
 extension Browser: WKNavigationDelegate, WKUIDelegate {
+    /// Với .allow, iOS mở app YouTube, Facebook… khi bấm vào liên kết của chúng (universal link) thay vì mở trang ở đây.
+    /// Giá trị này là _WKNavigationActionPolicyAllowWithoutTryingAppLink của WebKit, Firefox cho iOS cũng dùng.
+    private static let stayInApp = WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
         preferences.preferredContentMode = desktop ? .desktop : .mobile
         let scheme = action.request.url?.scheme ?? ""
         if ["http", "https", "about", "blob", "data"].contains(scheme) {
-            decisionHandler(.allow, preferences)
+            decisionHandler(Self.stayInApp, preferences)
         } else {
             if ["mailto", "tel"].contains(scheme), action.navigationType == .linkActivated, let url = action.request.url { UIApplication.shared.open(url) }
             decisionHandler(.cancel, preferences)

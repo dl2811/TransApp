@@ -126,8 +126,8 @@ class MainActivity : ComponentActivity() {
         page.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (request.url.scheme in setOf("http", "https", "about", "blob", "data")) return false
-                // Ví dụ intent:, vnd.youtube:, mailto:. Chỉ mở app khác khi người xem tự bấm, và không bao giờ mở app YouTube thay trang.
-                if (request.hasGesture() && request.url.scheme in setOf("mailto", "tel", "market")) {
+                // Ví dụ intent:, vnd.youtube:, market:. Trang hay dùng chúng để đẩy người xem sang app của nền tảng, nên bỏ qua hết.
+                if (request.hasGesture() && request.url.scheme in setOf("mailto", "tel")) {
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, request.url))
                     } catch (_: ActivityNotFoundException) {
