@@ -1,214 +1,205 @@
 /**
- * Chèn vào trang YouTube trước khi trang chạy. Đọc phụ đề mà chính trình phát của trang tải về, báo giờ của video, và làm
- * theo lệnh: chờ, giảm tiếng gốc, hiện phụ đề tiếng Việt. Không tải video, không đụng tới quảng cáo.
+ * Chèn vào trang video trước khi trang chạy, ngay sau page-sites.js. Đọc phụ đề của trang, báo giờ của video, và làm theo
+ * lệnh: chờ, giảm tiếng gốc, hiện phụ đề tiếng Việt. Không tải video, không đụng tới quảng cáo.
+ *
+ * Phần điều phối chạy ở khung chính. Phần điều khiển chạy ở khung có thẻ video: thường cũng là khung chính, có trang là
+ * một khung khác miền, khi đó hai phần nói chuyện bằng postMessage.
  */
 (() => {
-  if (window.top !== window || window.__thuyetMinh) return;
+  const isTop = window.top === window, host = location.hostname;
+  const site = THUYET_MINH_SITES.find((s) => (isTop ? s.hosts.includes(host) : s.frame === host));
+  if (!site || window.__thuyetMinh) return;
+
+  // ==== Phần điều khiển
+  function controller(report) {
+    let active = false, hold = false, resumes = false, length = 0, level = 0.15;
+    let original = null, overlay = null, style = null;
+    const { video } = site;
+    // Quảng cáo chiếu trong cùng thẻ video thì độ dài khác hẳn video thật.
+    const isAd = () => site.isAd() || (length > 0 && length < Infinity && Number.isFinite(video()?.duration) && Math.abs(video().duration - length) > 3);
+
+    // Tiếng gốc. iOS không cho trang đổi âm lượng, khi đó chỉ tắt được tiếng.
+    function duck() {
+      const v = video();
+      if (!v || isAd()) return restore();
+      if (!original || original.v !== v) original = { v, volume: v.volume, muted: v.muted };
+      if (level > 0 && !original.fixed) {
+        if (Math.abs(v.volume - level) > 0.01) v.volume = level;
+        if (Math.abs(v.volume - level) > 0.01) original.fixed = true;
+      }
+      if (level === 0 || original.fixed) { if (!v.muted) v.muted = true; }
+      else if (v.muted !== original.muted) v.muted = original.muted;
+    }
+    function restore() {
+      if (!original) return;
+      const { v, volume, muted } = original;
+      original = null;
+      v.volume = volume;
+      v.muted = muted;
+    }
+
+    function subtitle(text) {
+      const box = site.box();
+      if (!box || !active) return;
+      if (!overlay?.isConnected) {
+        overlay = document.createElement('div');
+        overlay.style.cssText = 'position:absolute;left:4%;right:4%;bottom:12%;z-index:60;text-align:center;pointer-events:none;'
+          + 'font:600 clamp(14px,2.4vw,26px)/1.35 sans-serif;color:#fff;text-shadow:0 0 4px #000,0 1px 3px #000';
+        box.append(overlay);
+      }
+      overlay.textContent = text;
+    }
+
+    function start() {
+      active = true;
+      if (style) return;
+      style = document.createElement('style');
+      style.textContent = site.hide;
+      document.documentElement.append(style);
+    }
+    function stop() {
+      active = false;
+      length = 0;
+      setHold(false);
+      restore();
+      overlay?.remove();
+      style?.remove();
+      overlay = style = null;
+    }
+    function setHold(on) {
+      if (hold === on) return;
+      hold = on;
+      const v = video();
+      if (!v) return;
+      if (on) {
+        resumes = !v.paused;
+        v.pause();
+      } else if (resumes) {
+        v.play().catch(() => {});
+      }
+    }
+    document.addEventListener('play', (e) => { // người xem bấm phát lúc đang chờ: nhớ lại, có tiếng thì chạy
+      if (hold && e.target === video() && !isAd()) {
+        resumes = true;
+        e.target.pause();
+      }
+    }, true);
+
+    setInterval(() => {
+      const v = video();
+      if (!active || !length || !v) return;
+      duck();
+      report({ time: v.currentTime, playing: !v.paused && !v.ended && v.readyState > 2, rate: v.playbackRate, ad: isAd() });
+    }, 250);
+
+    return (command) => {
+      if (command.op === 'start') start();
+      else if (command.op === 'length') length = command.value; // đã có phụ đề: bắt đầu giảm tiếng gốc và báo giờ
+      else if (command.op === 'stop') stop();
+      else if (command.op === 'hold') setHold(command.on);
+      else if (command.op === 'subtitle') subtitle(command.text);
+      else if (command.op === 'level') level = command.value;
+      else if (command.op === 'pause') { // người xem rời trang: lát nữa chuẩn bị xong cũng không tự chạy lại
+        resumes = false;
+        video()?.pause();
+      }
+    };
+  }
+
+  const TAG = 'thuyet-minh';
+  if (!isTop) {
+    if (window.parent !== window.top) return;
+    let home = null; // trang mẹ, biết được từ lệnh đầu tiên
+    const run = controller((time) => home && window.parent.postMessage({ [TAG]: time }, home));
+    window.__thuyetMinh = true;
+    window.addEventListener('message', (e) => {
+      if (e.source !== window.parent || !site.hosts.some((h) => e.origin === `https://${h}`) || !e.data?.[TAG]) return;
+      e.stopImmediatePropagation();
+      home = e.origin;
+      run(e.data[TAG]);
+    });
+    window.parent.postMessage({ [TAG]: 'ready' }, '*'); // chỉ báo có mặt, không kèm gì
+    return;
+  }
+
+  // ==== Phần điều phối
   const bridge = window.PageBridge ?? window.webkit?.messageHandlers?.page;
   if (!bridge) return;
   const post = (message) => bridge.postMessage(JSON.stringify(message));
+  let active = false, sent = false, videoId, beganAt = 0;
 
-  const captions = new Map(); // mã video -> [{ lang, kind, body }]
-  let active = false, hold = false, videoId, wanted = null, askedAt = 0, asks = 0, sent = false;
-  let original = null, level = 0.15, overlay = null, style = null;
-
-  // ---- Phụ đề: nghe các yêu cầu timedtext của trình phát
-  function keep(url, body) {
-    try {
-      const q = new URL(url, location.href).searchParams;
-      if (!body || body[0] !== '{' || q.get('tlang')) return;
-      const id = q.get('v'), list = captions.get(id) ?? [];
-      list.push({ lang: q.get('lang') ?? '', kind: q.get('kind') ?? '', body });
-      captions.set(id, list);
-      if (captions.size > 5) captions.delete(captions.keys().next().value);
-      if (id === videoId) deliver();
-    } catch { /* không phải phụ đề */ }
-  }
-  const isCaption = (url) => String(url).includes('/api/timedtext');
-
-  const realFetch = window.fetch;
-  window.fetch = function (input, init) {
-    const answer = realFetch.call(this, input, init), url = input?.url ?? input;
-    if (isCaption(url)) answer.then((r) => r.clone().text()).then((body) => keep(url, body)).catch(() => {});
-    return answer;
-  };
-  const realOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-    if (isCaption(url)) {
-      this.addEventListener('load', () => {
-        const { responseType: type, response } = this;
-        if (type === '' || type === 'text') keep(url, response);
-        else if (type === 'json') keep(url, JSON.stringify(response));
-        else if (type === 'arraybuffer') keep(url, new TextDecoder().decode(response));
-      });
-    }
-    return realOpen.call(this, method, url, ...rest);
-  };
-
-  // ---- Trình phát
-  const player = () => document.getElementById('movie_player');
-  const video = () => player()?.querySelector('video') ?? document.querySelector('video');
-  const isAd = () => /\bad-(showing|interrupting)\b/.test(player()?.className ?? '');
-
-  function currentId() {
-    const { pathname, searchParams } = new URL(location.href);
-    if (pathname === '/watch') return searchParams.get('v');
-    return pathname.match(/^\/(?:shorts|live)\/([\w-]{11})/)?.[1] ?? null;
-  }
-
-  function tracks() {
-    let answer = null;
-    try { answer = player()?.getPlayerResponse?.(); } catch { /* trình phát chưa sẵn sàng */ }
-    if (answer?.videoDetails?.videoId !== videoId) answer = window.ytInitialPlayerResponse;
-    if (answer?.videoDetails?.videoId !== videoId) return null;
-    return answer.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
-  }
-
-  /** Phụ đề soạn tay đúng tiếng người nói là tốt nhất; phụ đề tự động cho biết người nói dùng tiếng gì. */
-  function choose(list) {
-    const base = (t) => t.languageCode.split('-')[0], auto = list.find((t) => t.kind === 'asr'), manual = list.filter((t) => t.kind !== 'asr');
-    const spoken = auto && base(auto);
-    return manual.find((t) => base(t) === spoken) ?? auto ?? manual.find((t) => base(t) === 'en') ?? manual[0];
-  }
-
-  function deliver() {
-    if (!active || sent || !wanted) return;
-    const found = captions.get(videoId)?.find((c) => c.lang === wanted.languageCode && (c.kind === 'asr') === (wanted.kind === 'asr'));
-    if (!found) return;
-    sent = true;
-    post({ t: 'captions', videoId, lang: found.lang.split('-')[0], body: found.body });
-  }
-
-  function askForCaptions(now) {
-    if (sent) return;
-    if (!wanted) {
-      const list = tracks();
-      if (list === null) {
-        if (now - askedAt > 15000) problem('Không đọc được thông tin video. Hãy tải lại trang rồi thử lại.');
-        return;
+  const onTime = (time) => active && sent && post({ t: 'time', videoId, ...time });
+  let command;
+  if (site.frame) {
+    const origin = `https://${site.frame}`, state = new Map(); // lệnh gần nhất của mỗi loại, để khung mở muộn vẫn biết
+    let frame = null;
+    const tell = (c) => frame?.postMessage({ [TAG]: c }, origin);
+    command = (c) => {
+      if (c.op === 'stop') for (const op of ['start', 'length', 'hold', 'subtitle']) state.delete(op);
+      else if (c.op !== 'pause') state.set(c.op, c);
+      tell(c);
+    };
+    window.addEventListener('message', (e) => {
+      const data = e.origin === origin && e.data?.[TAG];
+      if (!data) return;
+      e.stopImmediatePropagation();
+      if (data === 'ready') {
+        frame = e.source;
+        state.forEach(tell);
+      } else if (e.source === frame) {
+        onTime(data);
       }
-      if (!list.length) return problem('Video này không có phụ đề. Bản thử chưa hỗ trợ nhận dạng giọng nói.');
-      wanted = choose(list);
-      if (wanted.languageCode.split('-')[0] === 'vi') return problem('Video này đã có tiếng Việt.');
-      deliver();
-      if (sent) return;
-      askedAt = 0;
-    }
-    if (isAd() || now - askedAt < 4000) return;
-    if (asks >= 4) return problem('YouTube không trả phụ đề. Hãy bấm phát video, bật nút CC rồi thử lại.');
-    asks += 1;
-    askedAt = now;
-    const p = player();
-    try {
-      p.loadModule?.('captions');
-      p.setOption?.('captions', 'track', {});
-      setTimeout(() => p.setOption?.('captions', 'track', { languageCode: wanted.languageCode, kind: wanted.kind ?? '' }), 300);
-    } catch { /* lần sau thử lại */ }
+    });
+  } else {
+    command = controller(onTime);
   }
+
+  site.listen?.();
 
   function problem(text) {
     stop();
     post({ t: 'problem', videoId, text });
   }
-
-  // ---- Tiếng gốc. iOS không cho trang đổi âm lượng, khi đó chỉ tắt được tiếng.
-  function duck() {
-    const v = video();
-    if (!v || isAd()) return restore();
-    if (!original || original.v !== v) original = { v, volume: v.volume, muted: v.muted };
-    if (level > 0 && !original.fixed) {
-      if (Math.abs(v.volume - level) > 0.01) v.volume = level;
-      if (Math.abs(v.volume - level) > 0.01) original.fixed = true;
-    }
-    if (level === 0 || original.fixed) { if (!v.muted) v.muted = true; }
-    else if (v.muted !== original.muted) v.muted = original.muted;
-  }
-  function restore() {
-    if (!original) return;
-    const { v, volume, muted } = original;
-    original = null;
-    v.volume = volume;
-    v.muted = muted;
+  function noCaptions() {
+    problem('Video này không có phụ đề. Bản thử chưa hỗ trợ nhận dạng giọng nói.');
   }
 
-  // ---- Phụ đề tiếng Việt trên hình
-  function subtitle(text) {
-    const p = player();
-    if (!p) return;
-    if (!overlay?.isConnected) {
-      overlay = document.createElement('div');
-      overlay.style.cssText = 'position:absolute;left:4%;right:4%;bottom:12%;z-index:60;text-align:center;pointer-events:none;'
-        + 'font:600 clamp(14px,2.4vw,26px)/1.35 sans-serif;color:#fff;text-shadow:0 0 4px #000,0 1px 3px #000';
-      p.append(overlay);
-    }
-    overlay.textContent = text;
+  function askForCaptions() {
+    const now = performance.now();
+    beganAt ||= now;
+    const found = site.captions(videoId, (now - beganAt) / 1000);
+    if (!found) return;
+    if (found.problem) return problem(found.problem);
+    if (found.none) return noCaptions();
+    sent = true;
+    command({ op: 'length', value: found.length ?? Infinity });
+    post({ t: 'captions', videoId, lang: found.lang, body: found.body });
   }
 
   function start() {
     active = true;
-    wanted = null;
     sent = false;
-    asks = 0;
-    askedAt = performance.now();
-    if (!style) {
-      style = document.createElement('style');
-      style.textContent = '.ytp-caption-window-container,.caption-window{visibility:hidden!important}';
-      document.documentElement.append(style);
-    }
+    beganAt = 0;
+    command({ op: 'start' });
   }
   function stop() {
     active = false;
-    setHold(false);
-    restore();
-    overlay?.remove();
-    style?.remove();
-    overlay = style = null;
+    command({ op: 'stop' });
   }
-  function setHold(on) {
-    if (hold === on) return;
-    hold = on;
-    const v = video();
-    if (!v) return;
-    if (on) {
-      setHold.resume = !v.paused;
-      v.pause();
-    } else if (setHold.resume) {
-      v.play().catch(() => {});
-    }
-  }
-  /** Người xem rời trang video: dừng, và lát nữa chuẩn bị xong cũng không tự chạy lại. */
-  function pause() {
-    setHold.resume = false;
-    video()?.pause();
-  }
-  document.addEventListener('play', (e) => { // người xem bấm phát lúc đang chờ: nhớ lại, có tiếng thì chạy
-    if (hold && e.target === video() && !isAd()) {
-      setHold.resume = true;
-      e.target.pause();
-    }
-  }, true);
 
-  window.__thuyetMinh = (command) => {
-    if (command.op === 'start') start();
-    else if (command.op === 'stop') stop();
-    else if (command.op === 'hold') setHold(command.on);
-    else if (command.op === 'pause') pause();
-    else if (command.op === 'subtitle') subtitle(command.text);
-    else if (command.op === 'level') level = command.value;
+  window.__thuyetMinh = (c) => {
+    if (c.op === 'start') start();
+    else if (c.op === 'stop') stop();
+    else command(c);
   };
 
   setInterval(() => {
-    const id = currentId();
+    const id = site.currentId();
     if (id !== videoId) { // lần đầu cũng báo, để bộ thuyết minh quên video của trang trước
       if (active) stop();
       videoId = id;
       post({ t: 'video', videoId });
     }
-    if (!active || !videoId) return;
-    askForCaptions(performance.now());
-    const v = video();
-    if (!sent || !v) return;
-    duck();
-    post({ t: 'time', videoId, time: v.currentTime, playing: !v.paused && !v.ended && v.readyState > 2, rate: v.playbackRate, ad: isAd() });
+    if (active && videoId && !sent) askForCaptions();
   }, 250);
 })();

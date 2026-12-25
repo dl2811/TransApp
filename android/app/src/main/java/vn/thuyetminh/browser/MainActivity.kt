@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
                 val text = message.data
                 if (isMainFrame && text != null) runCatching { JSONObject(text) }.onSuccess { engine?.send(it.toString()) }
             }
-            WebViewCompat.addDocumentStartJavaScript(page, assets.open("page.js").bufferedReader().readText(), videoSites)
+            WebViewCompat.addDocumentStartJavaScript(page, PAGE_SCRIPTS.joinToString("\n") { name -> assets.open(name).bufferedReader().use { it.readText() } }, videoSites + videoFrames)
         }
         page.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -407,6 +407,7 @@ class MainActivity : ComponentActivity() {
     ).show()
 
     private val videoSites by lazy { sites.filter { it.narrated }.flatMap { it.hosts }.map { "https://$it" }.toSet() }
+    private val videoFrames by lazy { sites.flatMap { it.frames }.map { "https://$it" }.toSet() } // trình phát nằm trong khung khác miền
     private fun isVideoSite(url: String) = Uri.parse(url).let { "${it.scheme}://${it.host}" } in videoSites
 
     private fun voice() = prefs.getString("voice", null) ?: VOICES[0].first
@@ -469,6 +470,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private val PAGE_SCRIPTS = listOf("page-sites.js", "page.js")
         private val VOICES = listOf(
             "mai-anh" to "Mai Anh (nữ, miền Bắc)",
             "duc-tri" to "Đức Trí (nam, miền Bắc)",

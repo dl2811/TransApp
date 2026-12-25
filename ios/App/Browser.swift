@@ -18,6 +18,7 @@ struct Site: Identifiable, Decodable {
     let url: URL
     let narrated: Bool?
     let hosts: [String]?
+    let frames: [String]?
 
     static let all: [Site] = (try? JSONDecoder().decode([Site].self, from: Data(contentsOf: CoreFiles.root.appendingPathComponent("sites.json")))) ?? []
 }
@@ -67,11 +68,10 @@ final class Browser: NSObject, ObservableObject {
 
         let controller = page.configuration.userContentController
         controller.add(WeakHandler(self), name: "page")
-        if let source = try? String(contentsOf: CoreFiles.root.appendingPathComponent("page.js"), encoding: .utf8) {
-            let hosts = Self.videoSites.map { "'\($0)'" }.joined(separator: ",")
-            let guarded = "if ([\(hosts)].includes(location.hostname)) {\n\(source)\n}"
-            controller.addUserScript(WKUserScript(source: guarded, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
+        let source = ["page-sites.js", "page.js"].compactMap { try? String(contentsOf: CoreFiles.root.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+        let hosts = Self.videoSites.union(Site.all.flatMap { $0.frames ?? [] }).map { "'\($0)'" }.joined(separator: ",")
+        let guarded = "if ([\(hosts)].includes(location.hostname)) {\n\(source)\n}"
+        controller.addUserScript(WKUserScript(source: guarded, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         page.navigationDelegate = self
         page.uiDelegate = self
         page.allowsBackForwardNavigationGestures = true

@@ -1,4 +1,4 @@
-/** Biến phụ đề json3 của YouTube thành các câu có mốc thời gian (giây) để dịch và đọc. */
+/** Biến phụ đề (json3 của YouTube, VTT, SRT) thành các câu có mốc thời gian (giây) để dịch và đọc. */
 
 const SENTENCE_END = /[.?!…。！？]["'”’)\]]*$/;
 const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
@@ -9,6 +9,25 @@ function clean(text) {
     .replace(/\[[^\]]*\]|♪[^♪]*♪|[♪♫]/g, ' ') // [Music], lời bài hát
     .replace(/(^|\s)(>>+|-)\s+/g, '$1')
     .replace(/\s+/g, ' ');
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lrm: '', rlm: '' };
+const unescape = (text) => text.replace(/&(?:#(\d+)|(\w+));/g, (all, code, name) => (code ? String.fromCodePoint(Math.min(code, 0x10ffff)) : ENTITIES[name] ?? all));
+
+/** Đọc tệp phụ đề, tự nhận dạng, trả về cùng dạng với json3. */
+export function parseCaptions(body) {
+  if (body.trimStart()[0] === '{') return JSON.parse(body);
+  const ms = (time) => time.replace(',', '.').split(':').reduce((sum, part) => sum * 60 + Number(part), 0) * 1000;
+  const events = [];
+  for (const block of body.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/)) {
+    const lines = block.split('\n'), at = lines.findIndex((line) => line.includes('-->'));
+    const times = lines[at]?.match(/([\d:]+[.,]\d+)\s*-->\s*([\d:]+[.,]\d+)/);
+    if (!times) continue; // WEBVTT, NOTE, STYLE
+    const text = unescape(lines.slice(at + 1).join('\n').replace(/<[^>]*>/g, '')).trim();
+    if (text && events.at(-1)?.segs[0].utf8 !== text) events.push({ tStartMs: ms(times[1]), dDurationMs: ms(times[2]) - ms(times[1]), segs: [{ utf8: text }] });
+    else if (text) events.at(-1).dDurationMs = ms(times[2]) - events.at(-1).tStartMs; // cùng một dòng, kéo dài thêm
+  }
+  return { events };
 }
 
 /** Các mẩu chữ theo thứ tự thời gian: từng từ với phụ đề tự động, từng dòng với phụ đề soạn tay. */
