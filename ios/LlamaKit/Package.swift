@@ -1,4 +1,4 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 import PackageDescription
 
 // llama.cpp dựng sẵn cho iOS, lấy từ trang phát hành chính thức. Cùng bản với android/app/src/main/cpp/CMakeLists.txt

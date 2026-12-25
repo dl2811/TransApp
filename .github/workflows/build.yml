@@ -59,9 +59,12 @@ jobs:
     runs-on: macos-26-intel # máy arm64 hay hết chỗ; máy Intel vẫn build được cho iPhone
     steps:
       - uses: actions/checkout@v5
-      - run: which xcodegen || brew install xcodegen
-      - run: xcodegen generate
+      - name: Tạo dự án Xcode
         working-directory: ios
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Build chưa ký
         working-directory: ios
         run: |
