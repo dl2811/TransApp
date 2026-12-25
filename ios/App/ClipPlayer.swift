@@ -9,6 +9,7 @@ final class ClipPlayer {
     private var pendingAt = Date.distantPast
     private var pendingLeft: TimeInterval?
     private var paused = false
+    private var release: DispatchWorkItem?
 
     init() {
         engine.attach(node)
@@ -18,6 +19,7 @@ final class ClipPlayer {
     func play(pcm: Data, delay: TimeInterval) {
         guard let buffer = buffer(from: pcm) else { return }
         cancelPending()
+        release?.cancel()
         paused = false
         schedule(after: delay) { [weak self] in
             guard let self, self.start() else { return }
@@ -50,6 +52,15 @@ final class ClipPlayer {
         cancelPending()
         paused = false
         node.stop()
+        // Thôi thuyết minh thì trả lại âm lượng cho tiếng gốc. Tua video cũng gọi tới đây, nên đợi một lúc.
+        release?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.engine.isRunning else { return }
+            self.engine.stop()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        release = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: item)
     }
 
     private var pendingWork: (() -> Void)?
@@ -77,7 +88,8 @@ final class ClipPlayer {
     private func start() -> Bool {
         if engine.isRunning { return true }
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
+            // Tiếng của WebView chạy ở tiến trình khác, nên nhờ iOS hạ nhỏ nó trong lúc thuyết minh. Trang web trên iPhone không tự đổi âm lượng được.
+            try AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers, .duckOthers])
             try AVAudioSession.sharedInstance().setActive(true)
             try engine.start()
             return true

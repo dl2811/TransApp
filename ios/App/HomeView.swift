@@ -161,11 +161,25 @@ struct SetupView: View {
                         if part == .voice { Text("Bấm vào một giọng để nghe thử.") }
                     }
                 }
+                if part != .translator {
+                    Section {
+                        Picker("Độ to giọng đọc", selection: $browser.loudness) {
+                            Text("Vừa").tag(1.0)
+                            Text("To").tag(1.8)
+                            Text("Rất to").tag(3.0)
+                        }
+                        .pickerStyle(.segmented)
+                    } header: {
+                        Text("Độ to giọng đọc")
+                    } footer: {
+                        Text("Nếu tiếng gốc vẫn lớn: chọn Rất to rồi giảm âm lượng iPhone bằng nút bên hông.")
+                    }
+                }
                 if part == .all {
                     Section {
                         Toggle("Giữ tiếng gốc nho nhỏ", isOn: $browser.keepOriginal)
                     } footer: {
-                        Text("Trên iPhone, nếu video không cho giảm âm lượng thì tiếng gốc sẽ tắt hẳn.")
+                        Text("Tắt mục này thì tiếng gốc im hẳn.")
                     }
                 }
             }

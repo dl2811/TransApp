@@ -42,9 +42,17 @@ final class Browser: NSObject, ObservableObject {
             if showsHome { engine.send(["t": "preview"]) } // nghe thử ngay
         }
     }
-    // iOS không cho trang đổi âm lượng video, nên khi giữ tiếng gốc thì trang tự chuyển sang tắt tiếng.
+    // iPhone không cho trang đổi âm lượng video; ClipPlayer nhờ hệ thống hạ nhỏ.
     @Published var keepOriginal = UserDefaults.standard.object(forKey: "original") as? Bool ?? true {
         didSet { saveSettings() }
+    }
+
+    /// Giọng thuyết minh to gấp mấy lần. iPhone khó hạ tiếng gốc, nên mặc định đọc to hơn.
+    @Published var loudness = UserDefaults.standard.object(forKey: "loudness") as? Double ?? 1.8 {
+        didSet {
+            saveSettings()
+            if showsHome { engine.send(["t": "preview"]) }
+        }
     }
 
     /// Bộ dịch được chọn; chưa tải xong thì app vẫn dùng bộ dịch của máy.
@@ -179,6 +187,7 @@ final class Browser: NSObject, ObservableObject {
     private func saveSettings() {
         UserDefaults.standard.set(voice, forKey: "voice")
         UserDefaults.standard.set(keepOriginal, forKey: "original")
+        UserDefaults.standard.set(loudness, forKey: "loudness")
         UserDefaults.standard.set(translator, forKey: "translator")
         sendSettings()
     }
@@ -186,7 +195,7 @@ final class Browser: NSObject, ObservableObject {
     private func sendSettings() {
         let model = store.models.first { $0.id == translator && store.isReady($0) }
         if model?.engine != "llama" { llama.close() } // trả lại hơn 1 GB bộ nhớ
-        engine.send(["t": "settings", "voice": voice, "level": keepOriginal ? 0.15 : 0, "translator": model?.json ?? NSNull(),
+        engine.send(["t": "settings", "voice": voice, "level": keepOriginal ? 0.15 : 0, "loudness": loudness, "translator": model?.json ?? NSNull(),
                      "ears": store.models.filter { $0.listens && store.isReady($0) }.map(\.json)])
     }
 

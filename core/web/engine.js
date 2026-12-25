@@ -18,12 +18,18 @@ let mozilla = null;
 let ears = []; // các mô hình nghe đã tải, những mục có "task": "listen" của models.json
 let ear = null; // mô hình đang nghe video này
 // wanted: người xem muốn nghe. enabled: đang làm cho video này; một video lỗi thì chỉ video đó thôi.
-let wanted = false, enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, tts = null, counter = 0, previews = 0;
+let wanted = false, enabled = false, videoId = null, voice = 'mai-anh', level = 0.15, loudness = 1, tts = null, counter = 0, previews = 0;
 const waiting = new Map(); // số thứ tự -> lời hứa của bản dịch hoặc của đoạn nghe
 
-function base64(samples) {
+/** Tăng âm lượng mà không rè: phần vượt quá 0,6 được nén dần về 1. */
+function louder(x) {
+  const size = Math.abs(x);
+  return size <= 0.6 ? x : Math.sign(x) * (0.6 + 0.4 * Math.tanh((size - 0.6) / 0.4));
+}
+
+function base64(samples, gain = 1) {
   const pcm = new Int16Array(samples.length);
-  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-1, Math.min(1, samples[i])) * 32767;
+  for (let i = 0; i < pcm.length; i++) pcm[i] = louder(samples[i] * gain) * 32767;
   const bytes = new Uint8Array(pcm.buffer);
   let text = '';
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -81,7 +87,7 @@ const narrator = new Narrator({
     return { samples: sound.samples, duration: sound.duration };
   },
   audio: {
-    play: (samples, delay) => post({ to: 'audio', op: 'play', delay, pcm: base64(samples) }),
+    play: (samples, delay) => post({ to: 'audio', op: 'play', delay, pcm: base64(samples, loudness) }),
     pause: () => post({ to: 'audio', op: 'pause' }),
     resume: () => post({ to: 'audio', op: 'resume' }),
     stop: () => post({ to: 'audio', op: 'stop' }),
@@ -158,6 +164,7 @@ const handlers = {
   },
   settings(message) {
     if (message.level !== level) post({ to: 'page', op: 'level', value: (level = message.level) });
+    loudness = message.loudness ?? 1;
     if (message.voice !== voice) {
       voice = message.voice;
       narrator.forgetClips();
@@ -177,7 +184,7 @@ const handlers = {
     const mine = (previews += 1);
     tts ??= ViVut.load();
     const sound = await (await tts).speak('Xin chào, tôi sẽ thuyết minh video cho bạn.', { voice, speed: 1 });
-    if (mine === previews) post({ to: 'audio', op: 'play', delay: 0, pcm: base64(sound.samples) });
+    if (mine === previews) post({ to: 'audio', op: 'play', delay: 0, pcm: base64(sound.samples, loudness) });
   },
   quiet() {
     previews += 1;
