@@ -22,6 +22,7 @@ class TranslationModel(val json: JSONObject) {
     val name: String = json.getString("name")
     val about: String = json.getString("about")
     val engine: String = json.getString("engine")
+    val listens: Boolean = json.optString("task") == "listen" // nghe tiếng nói; còn lại là bộ dịch
     val prompt: String = json.optString("prompt")
     val minMemoryGB: Int = json.optInt("minMemoryGB")
     val parts = json.getJSONArray("files").objects().map { Part(it.getString("name"), it.getString("url"), it.getLong("size"), it.getString("sha256")) }
@@ -41,7 +42,7 @@ class ModelStore(private val context: Context) {
     }
 
     val models: List<TranslationModel> = JSONArray(context.assets.open("models.json").bufferedReader().readText()).objects().map(::TranslationModel)
-        .filter { it.engine != "llama" || Build.SUPPORTED_64_BIT_ABIS.isNotEmpty() }
+        .filter { it.engine == "mozilla" || Build.SUPPORTED_64_BIT_ABIS.isNotEmpty() }
 
     /** Gọi trên luồng chính khi một mô hình vừa dùng được, hoặc vừa bị xóa. */
     var onChange: () -> Unit = {}
@@ -77,7 +78,7 @@ class ModelStore(private val context: Context) {
         val ids = model.parts.map { part ->
             downloads.enqueue(
                 DownloadManager.Request(Uri.parse(part.url))
-                    .setTitle("Bộ dịch ${model.name}")
+                    .setTitle(if (model.listens) "Mô hình nghe tiếng ${model.name}" else "Bộ dịch ${model.name}")
                     .setDestinationUri(Uri.fromFile(File(folder, "${part.name}.part")))
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE),
             )

@@ -33,6 +33,13 @@
                 </LinearLayout>
                 <TextView style="@style/RowAction" />
             </LinearLayout>
+            <LinearLayout android:id="@+id/listener" style="@style/Row">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/RowTitle" android:text="Video không có phụ đề" />
+                    <TextView android:id="@+id/listenerNote" style="@style/RowNote" />
+                </LinearLayout>
+                <TextView style="@style/RowAction" />
+            </LinearLayout>
             <LinearLayout android:id="@+id/voice" style="@style/Row">
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                     <TextView style="@style/RowTitle" android:text="Giọng đọc" />

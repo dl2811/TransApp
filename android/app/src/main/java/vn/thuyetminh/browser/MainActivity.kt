@@ -117,9 +117,9 @@ class MainActivity : ComponentActivity() {
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, true)
         if (capable) {
-            WebViewCompat.addWebMessageListener(page, "PageBridge", videoSites) { _, message, _, isMainFrame, _ ->
+            WebViewCompat.addWebMessageListener(page, "PageBridge", videoSites) { _, message, origin, isMainFrame, _ ->
                 val text = message.data
-                if (isMainFrame && text != null) runCatching { JSONObject(text) }.onSuccess { engine?.send(it.toString()) }
+                if (isMainFrame && text != null) runCatching { JSONObject(text) }.onSuccess { engine?.fromPage(it, origin.toString()) }
             }
             WebViewCompat.addDocumentStartJavaScript(page, PAGE_SCRIPTS.joinToString("\n") { name -> assets.open(name).bufferedReader().use { it.readText() } }, videoSites + videoFrames)
         }
@@ -266,6 +266,7 @@ class MainActivity : ComponentActivity() {
         }
         home.resume.setOnClickListener { showHome(false) }
         home.translator.setOnClickListener { chooseSettings("Chọn bộ dịch", listOf(SettingsDialog.Part.TRANSLATOR)) }
+        home.listener.setOnClickListener { chooseSettings("Video không có phụ đề", listOf(SettingsDialog.Part.LISTENER)) }
         home.voice.setOnClickListener { chooseSettings("Chọn giọng đọc", listOf(SettingsDialog.Part.VOICE)) }
         home.original.isChecked = keepOriginal()
         home.original.setOnCheckedChangeListener { _, on -> keepOriginal(on) }
@@ -317,6 +318,10 @@ class MainActivity : ComponentActivity() {
             ModelStore.State.Checking -> "${chosen.name}: đang kiểm tra tệp"
             else -> "${chosen.name} chưa tải được. Tạm dùng bộ dịch của máy."
         }
+        val ears = store.models.filter { it.listens }
+        ui.start.listenerNote.text = ears.firstNotNullOfOrNull { m -> (store.state(m) as? ModelStore.State.Downloading)?.let { "Đang tải mô hình nghe tiếng ${m.name}: ${it.percent}%" } }
+            ?: ears.filter(store::isReady).takeIf { it.isNotEmpty() }?.joinToString(", ", "Nghe được tiếng ") { it.name }
+            ?: "Chưa nghe được. Bấm Đổi để tải mô hình nghe."
         ui.start.voiceNote.text = VOICES.first { it.first == voice() }.second
         ui.start.original.isChecked = keepOriginal()
     }
@@ -351,6 +356,7 @@ class MainActivity : ComponentActivity() {
         ui.status.text = if (!possible) "Trang này chưa có thuyết minh" else when (state) {
             "off" -> "Thuyết minh đang tắt"
             "loading" -> "Đang lấy phụ đề…"
+            "listening" -> "Đang nghe trước một đoạn, chờ một chút…"
             "preparing" -> "Đang dịch, chờ một chút…"
             "downloading" -> "Đang tải bộ dịch, chỉ lần đầu…"
             "playing" -> "Đang thuyết minh"
@@ -420,7 +426,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendSettings() {
-        engine?.applySettings(voice(), if (keepOriginal()) 0.15 else 0.0, store.models.find { it.id == translator() && store.isReady(it) })
+        engine?.applySettings(voice(), if (keepOriginal()) 0.15 else 0.0, store.models.find { it.id == translator() && store.isReady(it) }, store.models.filter { it.listens && store.isReady(it) })
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -470,7 +476,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private val PAGE_SCRIPTS = listOf("page-sites.js", "page.js")
+        private val PAGE_SCRIPTS = listOf("demux.js", "listen.js", "page-sites.js", "page.js")
         private val VOICES = listOf(
             "mai-anh" to "Mai Anh (nữ, miền Bắc)",
             "duc-tri" to "Đức Trí (nam, miền Bắc)",

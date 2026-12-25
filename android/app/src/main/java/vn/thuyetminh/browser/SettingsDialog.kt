@@ -32,7 +32,7 @@ class SettingsDialog(
     private val onDownload: (TranslationModel) -> Unit,
     private val onTranslator: (String) -> Unit,
 ) {
-    enum class Part { TRANSLATOR, VOICE, ORIGINAL }
+    enum class Part { TRANSLATOR, LISTENER, VOICE, ORIGINAL }
 
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val handler = Handler(Looper.getMainLooper())
@@ -44,6 +44,7 @@ class SettingsDialog(
 
         for (part in parts) when (part) {
             Part.TRANSLATOR -> translators()
+            Part.LISTENER -> listeners()
             Part.VOICE -> voices()
             Part.ORIGINAL -> original()
         }
@@ -66,7 +67,23 @@ class SettingsDialog(
     private fun translators() {
         heading("Bộ dịch")
         translatorRow("system", "Mặc định của máy", "Google ML Kit. Nhẹ nhất nhưng dịch còn thô. Tải thêm khoảng 30 MB cho mỗi thứ tiếng khi dùng lần đầu.", null)
-        store.models.forEach { translatorRow(it.id, it.name, it.about, it) }
+        store.models.filter { !it.listens }.forEach { translatorRow(it.id, it.name, it.about, it) }
+    }
+
+    private fun listeners() {
+        heading("Video không có phụ đề")
+        column.addView(TextView(context).apply {
+            text = "App nghe tiếng trong video rồi dịch, ngay trên máy. Tải mô hình cho thứ tiếng bạn hay xem; tải cả hai thì app tự chọn."
+            setPadding(dp(4), 0, 0, dp(8))
+        })
+        store.models.filter { it.listens }.forEach { model ->
+            column.addView(TextView(context).apply {
+                text = "Nghe tiếng ${model.name}"
+                textSize = 16f
+                setPadding(dp(4), dp(8), 0, 0)
+            })
+            downloadRow(model, dp(4)) {}
+        }
     }
 
     private fun voices() {
@@ -100,14 +117,7 @@ class SettingsDialog(
 
     private fun translatorRow(id: String, name: String, about: String, model: TranslationModel?) {
         val button = radio(name)
-        val note = TextView(context).apply {
-            setPadding(dp(32), 0, 0, dp(4))
-            alpha = 0.8f
-        }
-        val action = Button(context, null, android.R.attr.borderlessButtonStyle).apply { setTextColor(context.getColor(R.color.accent)) }
         column.addView(button)
-        column.addView(note)
-        if (model != null) column.addView(action, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(20) })
 
         fun choose() {
             translator = id
@@ -118,11 +128,33 @@ class SettingsDialog(
             if (model == null || store.state(model) == State.Ready) choose() else refresh()
         }
         rows += {
-            val state = model?.let(store::state) ?: State.Ready
             button.isChecked = translator == id
-            button.isEnabled = state == State.Ready || translator == id
-            val lines = mutableListOf(about)
-            if (model != null && !store.hasEnoughMemory(model)) lines += "Máy này ít bộ nhớ, mô hình có thể rất chậm hoặc làm app tự đóng."
+            button.isEnabled = model == null || store.state(model) == State.Ready || translator == id
+        }
+        if (model == null) column.addView(noteView(dp(32)).apply { text = about })
+        else downloadRow(model, dp(32), onDelete = {
+            if (translator == id) {
+                translator = "system"
+                onTranslator("system")
+            }
+        }, onStart = ::choose)
+    }
+
+    private fun noteView(indent: Int) = TextView(context).apply {
+        setPadding(indent, 0, 0, dp(4))
+        alpha = 0.8f
+    }
+
+    /** Lời giới thiệu, tình trạng tải, và nút tải, hủy hay xóa của một mô hình. */
+    private fun downloadRow(model: TranslationModel, indent: Int, onDelete: () -> Unit = {}, onStart: () -> Unit) {
+        val note = noteView(indent)
+        val action = Button(context, null, android.R.attr.borderlessButtonStyle).apply { setTextColor(context.getColor(R.color.accent)) }
+        column.addView(note)
+        column.addView(action, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = maxOf(0, indent - dp(12)) })
+        rows += {
+            val state = store.state(model)
+            val lines = mutableListOf(model.about)
+            if (!store.hasEnoughMemory(model)) lines += "Máy này ít bộ nhớ, mô hình có thể rất chậm hoặc làm app tự đóng."
             when (state) {
                 is State.Downloading -> lines += "Đang tải ${state.percent}%${if (state.note.isEmpty()) "" else ", ${state.note}"}. Tải xong app sẽ tự dùng."
                 State.Checking -> lines += "Đang kiểm tra tệp…"
@@ -134,23 +166,21 @@ class SettingsDialog(
             action.text = when (state) {
                 is State.Downloading -> "Hủy tải"
                 State.Ready -> "Xóa khỏi máy"
-                else -> "Tải về (${sizeOf(model?.size ?: 0)})"
+                else -> "Tải về (${sizeOf(model.size)})"
             }
         }
         action.setOnClickListener {
-            when (store.state(model!!)) {
+            when (store.state(model)) {
                 State.Ready, is State.Downloading -> {
                     store.delete(model)
-                    if (translator == id) {
-                        translator = "system"
-                        onTranslator("system")
-                    }
+                    onDelete()
                     refresh()
                 }
                 State.Checking -> Unit
                 else -> confirmBig(model) {
                     onDownload(model)
-                    choose()
+                    onStart()
+                    refresh()
                 }
             }
         }
@@ -159,7 +189,7 @@ class SettingsDialog(
     private fun confirmBig(model: TranslationModel, then: () -> Unit) {
         if (model.size < 200_000_000) return then()
         AlertDialog.Builder(context)
-            .setMessage("${model.name} nặng ${sizeOf(model.size)}. Nên dùng Wi-Fi để khỏi tốn dung lượng mạng di động.")
+            .setMessage("${if (model.listens) "Mô hình nghe tiếng ${model.name}" else model.name} nặng ${sizeOf(model.size)}. Nên dùng Wi-Fi để khỏi tốn dung lượng mạng di động.")
             .setPositiveButton("Tải") { _, _ -> then() }
             .setNegativeButton("Để sau", null)
             .show()

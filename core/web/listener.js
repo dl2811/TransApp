@@ -181,11 +181,11 @@ export class Listener {
     const heard = await this.recognize(samples);
     if (stale()) return;
     let segments = heard.segments, upTo = stop;
-    const tail = segments.at(-1);
-    // Câu cuối có thể bị cắt ngang: để lượt sau nghe lại trọn câu.
-    if (!last && tail && samples.length / RATE - tail.end < 0.4 && tail.start > 1) {
+    const tail = segments.at(-1), rest = tail && samples.length / RATE - tail.end;
+    // Câu cuối có thể bị cắt ngang, hoặc người nói chỉ đang ngừng lấy hơi: để lượt sau nghe lại trọn câu.
+    if (!last && tail && tail.start > 1 && (rest < 0.4 || (rest < 1.5 && !/[.?!。！？]$/.test(tail.tokens.at(-1).trim())))) {
       segments = segments.slice(0, -1);
-      upTo = from + tail.start - 0.15;
+      upTo = from + tail.start;
     }
     const cues = cuesOf(segments).map((c) => ({ ...c, start: c.start + from, end: c.end + from }));
     let into = range;

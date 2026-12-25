@@ -29,7 +29,7 @@ android {
         }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
-    packaging { jniLibs.useLegacyPackaging = true } // llama.cpp dò các bản cho từng CPU trong thư mục thư viện
+    packaging { jniLibs.useLegacyPackaging = true; jniLibs.excludes += listOf("lib/armeabi-v7a/libonnxruntime.so", "lib/armeabi-v7a/libsherpa-onnx-jni.so") } // llama.cpp dò các bản cho từng CPU trong thư mục thư viện
     signingConfigs {
         // Khóa thử nghiệm, để bản mới cài đè được bản cũ. Không dùng để phát hành.
         getByName("debug") { storeFile = file("debug.keystore") }
@@ -41,13 +41,14 @@ android {
     }
     kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
     sourceSets["main"].assets.srcDir("../../core/web")
-    androidResources { noCompress += listOf("wasm", "bin") }
+    androidResources { noCompress += listOf("wasm", "bin", "onnx") }
 }
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.webkit:webkit:1.14.0")
+    implementation("com.k2fsa:sherpa-onnx-static-link-onnxruntime:2.0.4@aar") // cùng bản với ios/SpeechKit/Package.swift
     implementation("com.google.mlkit:translate:17.0.3")
     androidTestImplementation("androidx.test.ext:junit-ktx:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

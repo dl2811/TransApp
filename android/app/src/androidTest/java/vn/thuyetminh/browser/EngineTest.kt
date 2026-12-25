@@ -1,8 +1,10 @@
 package vn.thuyetminh.browser
 
+import android.util.Base64
 import android.widget.FrameLayout
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,6 +30,12 @@ class EngineTest {
     @Test
     fun hyMt2Translator() = translatesAndSpeaks("hy-mt2-1.8b")
 
+    @Test
+    fun listensWithSenseVoice() = listens("sense-voice")
+
+    @Test
+    fun listensWithParakeet() = listens("parakeet")
+
     /** Tải mô hình thật bằng ModelStore, như khi người dùng bấm "Tải về". */
     private fun download(id: String): Pair<ModelStore, TranslationModel> {
         lateinit var store: ModelStore
@@ -51,6 +59,24 @@ class EngineTest {
 
     private fun translatesAndSpeaks(translator: String?) {
         val chosen = translator?.let(::download)
+        val captions = """{"events":[{"tStartMs":1000,"dDurationMs":3000,"segs":[{"utf8":"Black holes are very heavy."}]},
+            {"tStartMs":5000,"dDurationMs":3000,"segs":[{"utf8":"Light cannot escape from them."}]}]}"""
+        narrates("Bộ dịch ${translator ?: "của máy"}", chosen?.first, { it.applySettings("mai-anh", 0.15, chosen?.second) }) { send ->
+            send(arrayOf("t" to "captions", "videoId" to "test", "lang" to "en", "body" to captions))
+        }
+    }
+
+    /** Video không có phụ đề: mẩu tiếng AAC như trang gửi sang, giải mã trong WebView, nhận dạng, dịch, đọc. */
+    private fun listens(id: String) {
+        val (store, model) = download(id)
+        val sound = InstrumentationRegistry.getInstrumentation().context.assets.open("noi.aac").readBytes()
+        narrates("Mô hình nghe $id", store, { it.applySettings("mai-anh", 0.15, null, listOf(model)) }) { send ->
+            send(arrayOf("t" to "nocaptions", "videoId" to "test"))
+            send(arrayOf("t" to "audio", "videoId" to "test", "source" to 1, "start" to 0, "duration" to DURATION, "kind" to "aac", "head" to "", "body" to Base64.encodeToString(sound, Base64.NO_WRAP)))
+        }
+    }
+
+    private fun narrates(name: String, store: ModelStore?, settings: (Engine) -> Unit, content: ((Array<Pair<String, Any?>>) -> Unit) -> Unit) {
         val ready = CountDownLatch(1)
         val states = LinkedBlockingQueue<String>()
         val subtitles = LinkedBlockingQueue<String>()
@@ -58,7 +84,7 @@ class EngineTest {
         screen.scenario.onActivity { activity ->
             engine = Engine(
                 activity,
-                chosen?.first ?: ModelStore(activity.applicationContext),
+                store ?: ModelStore(activity.applicationContext),
                 toPage = { text -> JSONObject(text).takeIf { it.getString("op") == "subtitle" }?.getString("text")?.takeIf(String::isNotEmpty)?.let(subtitles::add) },
                 onStatus = { state, detail, _ -> states.add("$state $detail".trim()) },
                 onReady = ready::countDown,
@@ -69,23 +95,21 @@ class EngineTest {
         assertTrue("Bộ thuyết minh không khởi động", ready.await(60, TimeUnit.SECONDS))
 
         fun send(vararg fields: Pair<String, Any?>) = screen.scenario.onActivity { engine.send(*fields) }
-        val captions = """{"events":[{"tStartMs":1000,"dDurationMs":3000,"segs":[{"utf8":"Black holes are very heavy."}]},
-            {"tStartMs":5000,"dDurationMs":3000,"segs":[{"utf8":"Light cannot escape from them."}]}]}"""
-        screen.scenario.onActivity { engine.applySettings("mai-anh", 0.15, chosen?.second) }
+        screen.scenario.onActivity { settings(engine) }
         send("t" to "video", "videoId" to "test")
         send("t" to "enable")
-        send("t" to "captions", "videoId" to "test", "lang" to "en", "body" to captions)
+        content { send(*it) }
 
         val began = System.currentTimeMillis()
         var time = 0.0
         val end = System.currentTimeMillis() + 180_000
         while (subtitles.isEmpty() && System.currentTimeMillis() < end && states.none { it.startsWith("error") }) {
             val playing = states.contains("playing")
-            send("t" to "time", "videoId" to "test", "time" to time, "playing" to playing, "rate" to 1, "ad" to false)
+            send("t" to "time", "videoId" to "test", "time" to time, "playing" to playing, "duration" to DURATION, "rate" to 1, "ad" to false)
             Thread.sleep(250)
             if (playing) time += 0.25
         }
-        println("Bộ dịch ${translator ?: "của máy"}, trạng thái: $states")
+        println("$name, trạng thái: $states")
         val first = subtitles.poll()
         println("Câu đầu: $first (${(System.currentTimeMillis() - began) / 1000} giây)")
         assertTrue("Không có câu nào được đọc, trạng thái: $states", first != null)
@@ -97,5 +121,9 @@ class EngineTest {
     fun readsAddresses() {
         assertEquals("https://vimeo.com/1", MainActivity.addressOf("vimeo.com/1"))
         assertEquals("https://www.google.com/search?q=h%E1%BB%91%20%C4%91en", MainActivity.addressOf("hố đen"))
+    }
+
+    private companion object {
+        const val DURATION = 8.0 // giây, dài hơn noi.aac một chút
     }
 }

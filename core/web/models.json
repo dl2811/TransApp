@@ -22,5 +22,32 @@
     "files": [
       { "name": "model.gguf", "size": 1133080448, "sha256": "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699", "url": "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/Hy-MT2-1.8B-Q4_K_M.gguf" }
     ]
+  },
+  {
+    "id": "sense-voice",
+    "task": "listen",
+    "name": "Trung, Nhật, Hàn",
+    "about": "SenseVoice của Alibaba. Nghe được cả tiếng Quảng Đông và tiếng Anh, nhanh, hợp với đa số máy.",
+    "engine": "sherpa",
+    "reports": true,
+    "minMemoryGB": 3,
+    "files": [
+      { "name": "model.onnx", "size": 239233841, "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51", "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx" },
+      { "name": "tokens.txt", "size": 315894, "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc", "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt" }
+    ]
+  },
+  {
+    "id": "parakeet",
+    "task": "listen",
+    "name": "Anh, Nga",
+    "about": "Parakeet Ultra. Nghe tiếng Anh đúng hơn hẳn mô hình kia. Cần máy khỏe hơn.",
+    "engine": "sherpa",
+    "minMemoryGB": 6,
+    "files": [
+      { "name": "encoder.onnx", "size": 653312951, "sha256": "11c856ea0e80397aeff33bdb14ff80e7adf67d331da1797626a9c57b16aa1250", "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/encoder.int8.onnx" },
+      { "name": "decoder.onnx", "size": 11845274, "sha256": "1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922", "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/decoder.int8.onnx" },
+      { "name": "joiner.onnx", "size": 6355277, "sha256": "8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2", "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/joiner.int8.onnx" },
+      { "name": "tokens.txt", "size": 93939, "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d", "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/tokens.txt" }
+    ]
   }
 ]

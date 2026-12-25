@@ -9,6 +9,7 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
@@ -30,13 +31,16 @@ class Engine(
     private val player = ClipPlayer()
     private val translator = OnDeviceTranslator()
     private val llama = LlamaTranslator(context)
+    private val ear = SpeechListener(context.applicationContext)
+    private val remote = RemoteFile(WebSettings.getDefaultUserAgent(context))
     private var closed = false
 
     init {
         val assets = WebViewAssetLoader.Builder().addPathHandler("/", Files(context, store)).build()
         view.settings.javaScriptEnabled = true
         view.webViewClient = object : WebViewClientCompat() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = assets.shouldInterceptRequest(request.url)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (request.url.host == WebViewAssetLoader.DEFAULT_DOMAIN && request.url.path == "/remote") remote.fetch(request.url) else assets.shouldInterceptRequest(request.url)
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 onCrash()
@@ -59,6 +63,12 @@ class Engine(
 
     fun send(vararg fields: Pair<String, Any?>) = send(JSONObject(fields.toMap()).toString())
 
+    /** Tin từ trang video. */
+    fun fromPage(message: JSONObject, origin: String) {
+        remote.page = "$origin/"
+        send(message.toString())
+    }
+
     private fun receive(text: String) {
         if (closed) return
         val message = JSONObject(text)
@@ -71,6 +81,17 @@ class Engine(
                 "pause" -> player.pause()
                 "resume" -> player.resume()
                 "stop" -> player.stop()
+            }
+            "hear" -> {
+                val id = message.getInt("id")
+                val model = store.models.find { it.id == message.getString("use") && store.isReady(it) }
+                if (model == null) {
+                    send("t" to "heard", "id" to id, "error" to "Mô hình nghe đã bị xóa")
+                } else {
+                    ear.listen(model.id, { store.file(model, it).path }, Base64.decode(message.getString("pcm"), Base64.DEFAULT)) { result ->
+                        result.fold({ send(it.put("t", "heard").put("id", id).toString()) }, { send("t" to "heard", "id" to id, "error" to it.message) })
+                    }
+                }
             }
             "translate" -> {
                 val id = message.getInt("id")
@@ -91,9 +112,9 @@ class Engine(
         }
     }
 
-    fun applySettings(voice: String, level: Double, model: TranslationModel?) {
+    fun applySettings(voice: String, level: Double, model: TranslationModel?, ears: List<TranslationModel> = emptyList()) {
         if (model?.engine != "llama") llama.close() // trả lại hơn 1 GB bộ nhớ
-        send("t" to "settings", "voice" to voice, "level" to level, "translator" to model?.json)
+        send("t" to "settings", "voice" to voice, "level" to level, "translator" to model?.json, "ears" to JSONArray(ears.map { it.json }))
     }
 
     /** Ngắt câu nghe thử khi vào xem video. */
@@ -104,6 +125,7 @@ class Engine(
         player.stop()
         translator.close()
         llama.close()
+        ear.close()
         view.destroy()
     }
 
@@ -117,7 +139,7 @@ class Engine(
                 "html" -> "text/html"
                 "js" -> "text/javascript"
                 "wasm" -> "application/wasm"
-                "bin" -> "application/octet-stream"
+                "bin", "onnx" -> "application/octet-stream"
                 else -> return null
             }
             return runCatching { WebResourceResponse(type, if (type.startsWith("text")) "utf-8" else null, context.assets.open(path)) }.getOrNull()
