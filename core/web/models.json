@@ -2,7 +2,7 @@
   {
     "id": "mozilla-en-vi",
     "name": "Mozilla (nhẹ)",
-    "about": "Mô hình của Firefox, 28 MB. Chỉ dịch từ tiếng Anh. Nhanh, hợp với máy yếu, hay hơn mặc định một chút.",
+    "about": "Mô hình của Firefox, 27 MB. Chỉ dịch từ tiếng Anh. Nhanh, hợp với máy yếu, hay hơn mặc định một chút.",
     "engine": "mozilla",
     "languages": ["en"],
     "files": [

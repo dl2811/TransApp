@@ -1,7 +1,7 @@
 [
   { "id": "youtube", "name": "YouTube", "about": "Mọi video có phụ đề, kể cả phụ đề tự động", "url": "https://m.youtube.com/", "color": "#E5322D", "narrated": true, "hosts": ["www.youtube.com", "m.youtube.com"] },
   { "id": "facebook", "name": "Facebook", "about": "Video và Reels", "url": "https://www.facebook.com/watch/", "color": "#2F6FE0" },
-  { "id": "vimeo", "name": "Vimeo", "about": "Phim ngắn, thiết kế", "url": "https://vimeo.com/watch", "color": "#1B8FB8" },
+  { "id": "vimeo", "name": "Vimeo", "about": "Phim ngắn", "url": "https://vimeo.com/watch", "color": "#1B8FB8" },
   { "id": "dailymotion", "name": "Dailymotion", "about": "Tin tức, giải trí", "url": "https://www.dailymotion.com/", "color": "#5B62D9" },
   { "id": "bilibili", "name": "Bilibili", "about": "Video Trung Quốc", "url": "https://www.bilibili.com/", "color": "#C94A78" },
   { "id": "douyin", "name": "Douyin", "about": "Video ngắn Trung Quốc", "url": "https://www.douyin.com/", "color": "#3C4560" },

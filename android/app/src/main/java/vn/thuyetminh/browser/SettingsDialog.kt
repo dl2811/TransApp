@@ -16,6 +16,7 @@ import android.widget.Switch
 import android.widget.TextView
 import androidx.core.view.isVisible
 import vn.thuyetminh.browser.ModelStore.State
+import java.util.Locale
 
 class SettingsDialog(
     private val context: Activity,
@@ -70,7 +71,10 @@ class SettingsDialog(
 
     private fun voices() {
         heading("Giọng đọc")
-        if (parts.size == 1) column.addView(TextView(context).apply { text = "Bấm vào một giọng để nghe thử." })
+        if (parts.size == 1) column.addView(TextView(context).apply {
+            text = "Bấm vào một giọng để nghe thử."
+            setPadding(dp(4), 0, 0, dp(4))
+        })
         val buttons = voices.map { (id, name) -> id to radio(name).also(column::addView) }
         rows += { buttons.forEach { (id, button) -> button.isChecked = id == voice } }
         buttons.forEach { (id, button) ->
@@ -161,7 +165,7 @@ class SettingsDialog(
             .show()
     }
 
-    private fun sizeOf(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${(bytes + 500_000) / 1_000_000} MB"
+    private fun sizeOf(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(Locale.forLanguageTag("vi"), bytes / 1e9) else "${(bytes + 500_000) / 1_000_000} MB"
 
     /** Hộp chỉ có một phần thì tên hộp là đủ. */
     private fun heading(title: String) = if (parts.size == 1) Unit else column.addView(TextView(context).apply {

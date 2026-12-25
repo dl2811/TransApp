@@ -19,7 +19,7 @@ Người dùng chọn trong phần cài đặt. Danh sách mô hình tải thêm
 | Bộ dịch | Dung lượng | Chạy bằng |
 |---|---|---|
 | Mặc định của máy | khoảng 30 MB mỗi thứ tiếng (Android) | ML Kit trên Android, Translation của Apple trên iOS |
-| Mozilla, chỉ từ tiếng Anh | 28 MB | WebAssembly trong WebView ẩn (`core/web/mozilla.js`) |
+| Mozilla, chỉ từ tiếng Anh | 27 MB | WebAssembly trong WebView ẩn (`core/web/mozilla.js`) |
 | [Hy-MT2 1.8B](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) Q4_K_M | 1,1 GB | llama.cpp (`core/native/`) |
 
 ## Build

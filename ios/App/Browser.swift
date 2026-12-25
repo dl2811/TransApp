@@ -77,7 +77,7 @@ final class Browser: NSObject, ObservableObject {
         page.allowsBackForwardNavigationGestures = true
 
         engine.toPage = { [weak self] in self?.page.evaluateJavaScript("window.__thuyetMinh?.(\($0)); null") }
-        engine.onStatus = { [weak self] in self?.show(state: $0, detail: $1) }
+        engine.onStatus = { [weak self] state, detail, _ in self?.show(state: state, detail: detail) }
         engine.onReady = { [weak self] in
             guard let self else { return }
             self.sendSettings()
