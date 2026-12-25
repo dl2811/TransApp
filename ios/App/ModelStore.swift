@@ -12,6 +12,7 @@ struct TranslationModel: Identifiable {
 
     let json: [String: Any]
     let id, name, about, engine, prompt: String
+    let listens: Bool // nghe tiếng nói; còn lại là bộ dịch
     let minMemoryGB: Int
     let parts: [Part]
     var size: Int64 { parts.reduce(0) { $0 + $1.size } }
@@ -24,6 +25,7 @@ struct TranslationModel: Identifiable {
         self.name = name
         self.about = about
         self.engine = engine
+        listens = json["task"] as? String == "listen"
         prompt = json["prompt"] as? String ?? ""
         minMemoryGB = json["minMemoryGB"] as? Int ?? 0
         parts = files.compactMap { file in

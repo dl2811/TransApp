@@ -31,6 +31,7 @@ struct HomeView: View {
                 heading("Cài đặt thuyết minh")
                 VStack(spacing: 0) {
                     row("Bộ dịch", translatorNote, "Đổi") { setup = .translator }
+                    row("Video không có phụ đề", listenerNote, "Đổi") { setup = .listener }
                     row("Giọng đọc", Voice.all.first { $0.id == browser.voice }?.name ?? "", "Đổi") { setup = .voice }
                     Toggle("Giữ tiếng gốc nho nhỏ", isOn: $browser.keepOriginal)
                         .foregroundStyle(.white)
@@ -70,6 +71,15 @@ struct HomeView: View {
         case .checking: "\(model.name): đang kiểm tra tệp"
         default: "\(model.name) chưa tải được. Tạm dùng bộ dịch của máy."
         }
+    }
+
+    private var listenerNote: String {
+        let ears = store.models.filter(\.listens)
+        for model in ears {
+            if case .downloading(let percent) = store.states[model.id] { return "Đang tải mô hình nghe tiếng \(model.name): \(percent)%" }
+        }
+        let ready = ears.filter { store.states[$0.id] == .ready }
+        return ready.isEmpty ? "Chưa nghe được. Bấm Đổi để tải mô hình nghe." : "Nghe được tiếng " + ready.map(\.name).joined(separator: ", ")
     }
 
     private func heading(_ text: String) -> some View {
@@ -119,11 +129,12 @@ struct HomeView: View {
 }
 
 enum Setup: String, Identifiable {
-    case translator, voice, all
+    case translator, listener, voice, all
     var id: String { rawValue }
     var title: String {
         switch self {
         case .translator: "Chọn bộ dịch"
+        case .listener: "Video không có phụ đề"
         case .voice: "Chọn giọng đọc"
         case .all: "Cài đặt thuyết minh"
         }
@@ -138,8 +149,9 @@ struct SetupView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if part != .voice { TranslatorSection(browser: browser, store: browser.store) }
-                if part != .translator {
+                if part == .translator || part == .all { TranslatorSection(browser: browser, store: browser.store) }
+                if part == .listener || part == .all { ListenerSection(store: browser.store) }
+                if part == .voice || part == .all {
                     Section {
                         Picker("Giọng đọc", selection: $browser.voice) {
                             ForEach(Voice.all) { Text($0.name).tag($0.id) }

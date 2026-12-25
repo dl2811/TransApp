@@ -10,6 +10,7 @@ settings:
     CURRENT_PROJECT_VERSION: "4"
 packages:
   LlamaKit: { path: LlamaKit }
+  SpeechKit: { path: SpeechKit }
 targets:
   ThuyetMinh:
     type: application
@@ -22,6 +23,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: LlamaKit
+      - package: SpeechKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.thuyetminh.browser

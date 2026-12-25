@@ -55,6 +55,7 @@ final class Browser: NSObject, ObservableObject {
     let page: WKWebView
     let store = ModelStore()
     private let llama = LlamaTranslator()
+    private let ear = SpeechListener()
     let engine = Engine()
     let translations = TranslationQueue()
     private var observers: [NSKeyValueObservation] = []
@@ -68,7 +69,7 @@ final class Browser: NSObject, ObservableObject {
 
         let controller = page.configuration.userContentController
         controller.add(WeakHandler(self), name: "page")
-        let source = ["page-sites.js", "page.js"].compactMap { try? String(contentsOf: CoreFiles.root.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+        let source = ["demux.js", "listen.js", "page-sites.js", "page.js"].compactMap { try? String(contentsOf: CoreFiles.root.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
         let hosts = Self.videoSites.union(Site.all.flatMap { $0.frames ?? [] }).map { "'\($0)'" }.joined(separator: ",")
         let guarded = "if ([\(hosts)].includes(location.hostname)) {\n\(source)\n}"
         controller.addUserScript(WKUserScript(source: guarded, injectionTime: .atDocumentStart, forMainFrameOnly: false))
@@ -88,6 +89,7 @@ final class Browser: NSObject, ObservableObject {
             self?.page.reload()
         }
         engine.onTranslate = { [weak self] job, use in self?.translate(job, use) }
+        engine.onHear = { [weak self] id, use, pcm in self?.hear(id, use, pcm) }
         store.onChange = { [weak self] in self?.sendSettings() }
         translations.onResult = { [weak self] in self?.engine.finish($0, $1) }
 
@@ -107,6 +109,7 @@ final class Browser: NSObject, ObservableObject {
         return switch state {
         case "off": "Thuyết minh đang tắt"
         case "loading": "Đang lấy phụ đề…"
+        case "listening": "Đang nghe trước một đoạn, chờ một chút…"
         case "preparing": "Đang dịch, chờ một chút…"
         case "downloading": "Đang tải bộ dịch, chỉ lần đầu…"
         case "playing": "Đang thuyết minh"
@@ -183,7 +186,8 @@ final class Browser: NSObject, ObservableObject {
     private func sendSettings() {
         let model = store.models.first { $0.id == translator && store.isReady($0) }
         if model?.engine != "llama" { llama.close() } // trả lại hơn 1 GB bộ nhớ
-        engine.send(["t": "settings", "voice": voice, "level": keepOriginal ? 0.15 : 0, "translator": model?.json ?? NSNull()])
+        engine.send(["t": "settings", "voice": voice, "level": keepOriginal ? 0.15 : 0, "translator": model?.json ?? NSNull(),
+                     "ears": store.models.filter { $0.listens && store.isReady($0) }.map(\.json)])
     }
 
     private func translate(_ job: TranslationJob, _ use: String) {
@@ -194,6 +198,20 @@ final class Browser: NSObject, ObservableObject {
                 engine.finish(job.id, .success(texts))
             } catch {
                 engine.finish(job.id, .failure(error))
+            }
+        }
+    }
+
+    private func hear(_ id: Int, _ use: String, _ pcm: Data) {
+        guard let model = store.models.first(where: { $0.id == use && store.isReady($0) }) else {
+            return engine.send(["t": "heard", "id": id, "error": "Mô hình nghe đã bị xóa"])
+        }
+        Task {
+            do {
+                let heard = try await ear.listen(model: use, folder: ModelStore.root.appendingPathComponent(model.id), pcm: pcm)
+                engine.send(heard.merging(["t": "heard", "id": id]) { $1 })
+            } catch {
+                engine.send(["t": "heard", "id": id, "error": error.localizedDescription])
             }
         }
     }
@@ -215,7 +233,7 @@ extension Browser: WKScriptMessageHandler {
         guard message.frameInfo.isMainFrame, origin.protocol == "https", Self.videoSites.contains(origin.host),
               let text = message.body as? String,
               let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return }
-        engine.send(object)
+        engine.fromPage(object, origin: "https://\(origin.host)/")
     }
 }
 

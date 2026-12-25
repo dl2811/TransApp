@@ -4,26 +4,18 @@ import SwiftUI
 struct TranslatorSection: View {
     @ObservedObject var browser: Browser
     @ObservedObject var store: ModelStore
-    @State private var asking: TranslationModel?
 
     var body: some View {
         Section("Bộ dịch") {
             row("system", "Mặc định của máy", "Bộ dịch của Apple. iOS hỏi tải ngôn ngữ khi dùng lần đầu.", ready: true)
-            ForEach(store.models) { model in
+            ForEach(store.models.filter { !$0.listens }) { model in
                 VStack(alignment: .leading, spacing: 8) {
                     row(model.id, model.name, model.about, ready: store.states[model.id] == .ready)
-                    if !model.hasEnoughMemory {
-                        Text("Máy này ít bộ nhớ, mô hình có thể rất chậm hoặc làm app tự đóng.").font(.footnote).foregroundStyle(.orange)
-                    }
-                    status(model)
+                    ModelStatus(store: store, model: model, onStart: { browser.translator = model.id }, onRemove: {
+                        if browser.translator == model.id { browser.translator = "system" }
+                    })
                 }
             }
-        }
-        .alert("Tải \(asking?.name ?? "")?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { model in
-            Button("Tải") { start(model) }
-            Button("Để sau", role: .cancel) {}
-        } message: { model in
-            Text("Mô hình nặng \(size(model)). Nên dùng Wi-Fi để khỏi tốn dung lượng mạng di động.")
         }
     }
 
@@ -42,41 +34,86 @@ struct TranslatorSection: View {
         .buttonStyle(.plain)
         .disabled(!ready)
     }
+}
+
+/// Phần tải mô hình nghe, cho video không có phụ đề.
+struct ListenerSection: View {
+    @ObservedObject var store: ModelStore
+
+    var body: some View {
+        Section {
+            ForEach(store.models.filter(\.listens)) { model in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Nghe tiếng \(model.name)")
+                    Text(model.about).font(.footnote).foregroundStyle(Color.secondary)
+                    ModelStatus(store: store, model: model)
+                }
+            }
+        } header: {
+            Text("Video không có phụ đề")
+        } footer: {
+            Text("App nghe tiếng trong video rồi dịch, ngay trên máy. Tải mô hình cho thứ tiếng bạn hay xem; tải cả hai thì app tự chọn.")
+        }
+    }
+}
+
+/// Tình trạng tải, và nút tải, hủy hay xóa của một mô hình.
+struct ModelStatus: View {
+    @ObservedObject var store: ModelStore
+    let model: TranslationModel
+    var onStart: () -> Void = {}
+    var onRemove: () -> Void = {}
+    @State private var asking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !model.hasEnoughMemory {
+                Text("Máy này ít bộ nhớ, mô hình có thể rất chậm hoặc làm app tự đóng.").font(.footnote).foregroundStyle(.orange)
+            }
+            status()
+        }
+        .alert("Tải \(model.listens ? "mô hình nghe tiếng \(model.name)" : model.name)?", isPresented: $asking) {
+            Button("Tải") { start() }
+            Button("Để sau", role: .cancel) {}
+        } message: {
+            Text("Mô hình nặng \(size). Nên dùng Wi-Fi để khỏi tốn dung lượng mạng di động.")
+        }
+    }
 
     @ViewBuilder
-    private func status(_ model: TranslationModel) -> some View {
+    private func status() -> some View {
         switch store.states[model.id] ?? .missing {
         case .ready:
-            Button("Xóa khỏi máy", role: .destructive) { remove(model) }.buttonStyle(.borderless)
+            Button("Xóa khỏi máy", role: .destructive) { remove() }.buttonStyle(.borderless)
         case .checking:
             Text("Đang kiểm tra tệp…").font(.footnote)
         case .downloading(let percent):
             ProgressView(value: Double(percent), total: 100) { Text("Đang tải \(percent)%. Tải xong app sẽ tự dùng.").font(.footnote) }
-            Button("Hủy tải", role: .destructive) { remove(model) }.buttonStyle(.borderless)
+            Button("Hủy tải", role: .destructive) { remove() }.buttonStyle(.borderless)
         case .failed(let reason):
             Text("\(reason). Hãy thử lại.").font(.footnote).foregroundStyle(.orange)
-            downloadButton(model)
+            downloadButton()
         case .missing:
-            downloadButton(model)
+            downloadButton()
         }
     }
 
-    private func downloadButton(_ model: TranslationModel) -> some View {
-        Button("Tải về (\(size(model)))") {
-            if model.size > 200_000_000 { asking = model } else { start(model) }
+    private func downloadButton() -> some View {
+        Button("Tải về (\(size))") {
+            if model.size > 200_000_000 { asking = true } else { start() }
         }
         .buttonStyle(.borderless)
     }
 
-    private func start(_ model: TranslationModel) {
+    private func start() {
         store.download(model)
-        browser.translator = model.id
+        onStart()
     }
 
-    private func remove(_ model: TranslationModel) {
+    private func remove() {
         store.delete(model)
-        if browser.translator == model.id { browser.translator = "system" }
+        onRemove()
     }
 
-    private func size(_ model: TranslationModel) -> String { ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file) }
+    private var size: String { ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file) }
 }

@@ -8,12 +8,14 @@ final class Engine: NSObject {
     var onStatus: (_ state: String, _ detail: String, _ hasVideo: Bool) -> Void = { _, _, _ in }
     var onReady: () -> Void = {}
     var onTranslate: (_ job: TranslationJob, _ use: String) -> Void = { _, _ in }
+    var onHear: (_ id: Int, _ use: String, _ pcm: Data) -> Void = { _, _, _ in }
     var onCrash: () -> Void = {}
+    private let files = CoreFiles()
     private let player = ClipPlayer()
 
     override init() {
         let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(CoreFiles(), forURLScheme: CoreFiles.scheme)
+        configuration.setURLSchemeHandler(files, forURLScheme: CoreFiles.scheme)
         view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
         super.init()
         view.configuration.userContentController.add(WeakHandler(self), name: "engine")
@@ -24,6 +26,12 @@ final class Engine: NSObject {
     func send(_ message: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: message), let text = String(data: data, encoding: .utf8) else { return }
         send(json: text)
+    }
+
+    /// Tin từ trang video.
+    func fromPage(_ message: [String: Any], origin: String) {
+        files.remote.page = origin
+        send(message)
     }
 
     func send(json: String) {
@@ -43,6 +51,8 @@ final class Engine: NSObject {
         case "ready": onReady()
         case "page": toPage(text)
         case "ui": onStatus(message["state"] as? String ?? "off", message["detail"] as? String ?? "", message["video"] as? Bool ?? false)
+        case "hear":
+            onHear(message["id"] as? Int ?? 0, message["use"] as? String ?? "", Data(base64Encoded: message["pcm"] as? String ?? "") ?? Data())
         case "translate":
             onTranslate(TranslationJob(id: message["id"] as? Int ?? 0, language: message["lang"] as? String ?? "en", texts: message["texts"] as? [String] ?? []), message["use"] as? String ?? "system")
         case "audio":
@@ -83,10 +93,12 @@ final class WeakHandler: NSObject, WKScriptMessageHandler {
 final class CoreFiles: NSObject, WKURLSchemeHandler {
     static let scheme = "thuyetminh"
     static let root = Bundle.main.bundleURL.appendingPathComponent("web", isDirectory: true)
-    private static let types = ["html": "text/html", "js": "text/javascript", "wasm": "application/wasm", "bin": "application/octet-stream"]
+    private static let types = ["html": "text/html", "js": "text/javascript", "wasm": "application/wasm", "bin": "application/octet-stream", "onnx": "application/octet-stream"]
+    let remote = RemoteFile()
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url!
+        if url.path == "/remote" { return remote.start(task) }
         let isModel = url.path.hasPrefix("/models/")
         let root = isModel ? ModelStore.root : Self.root
         let file = root.appendingPathComponent(isModel ? String(url.path.dropFirst(8)) : url.path).standardizedFileURL
@@ -100,5 +112,5 @@ final class CoreFiles: NSObject, WKURLSchemeHandler {
         task.didFinish()
     }
 
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { remote.stop(task) }
 }
