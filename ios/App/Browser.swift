@@ -117,6 +117,7 @@ final class Browser: NSObject, ObservableObject {
         case "off": "Bật thuyết minh"
         case "loading": "Đang lấy phụ đề… (bấm để tắt)"
         case "preparing": "Đang dịch, chờ một chút… (bấm để tắt)"
+        case "downloading": "Đang tải bộ dịch, chỉ lần đầu… (bấm để tắt)"
         case "playing": "Đang thuyết minh (bấm để tắt)"
         case "ad": "Chờ hết quảng cáo… (bấm để tắt)"
         case "waiting": "Mở một video để nghe thuyết minh"

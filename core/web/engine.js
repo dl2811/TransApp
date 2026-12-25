@@ -21,7 +21,9 @@ function base64(samples) {
   return btoa(text);
 }
 
+let shown = 'off';
 const status = (state, detail = '') => {
+  shown = state;
   if (state === 'error') {
     enabled = false;
     post({ to: 'page', op: 'stop' });
@@ -37,7 +39,21 @@ const startPage = () => {
 const narrator = new Narrator({
   translate: (texts, lang) => new Promise((resolve, reject) => {
     const id = ++counter;
-    waiting.set(id, { resolve, reject });
+    // Dịch bình thường chỉ mất vài giây. Lâu hơn là máy đang tải bộ dịch của ngôn ngữ này.
+    const slow = setTimeout(() => shown === 'preparing' && status('downloading'), 6000);
+    const lost = setTimeout(() => handlers.translated({ id, error: 'Tải bộ dịch quá lâu. Hãy kiểm tra mạng.' }), 180000);
+    const done = (settle) => (value) => {
+      clearTimeout(slow);
+      clearTimeout(lost);
+      settle(value);
+    };
+    waiting.set(id, {
+      resolve: done((texts) => {
+        if (shown === 'downloading') status('preparing');
+        resolve(texts);
+      }),
+      reject: done(reject),
+    });
     post({ to: 'translate', id, lang, texts });
   }),
   synth: async (text, speed) => {

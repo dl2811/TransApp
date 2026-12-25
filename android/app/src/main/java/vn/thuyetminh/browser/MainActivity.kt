@@ -222,6 +222,7 @@ class MainActivity : ComponentActivity() {
             "off" -> "Bật thuyết minh"
             "loading" -> "Đang lấy phụ đề… (bấm để tắt)"
             "preparing" -> "Đang dịch, chờ một chút… (bấm để tắt)"
+            "downloading" -> "Đang tải bộ dịch, chỉ lần đầu… (bấm để tắt)"
             "playing" -> "Đang thuyết minh (bấm để tắt)"
             "ad" -> "Chờ hết quảng cáo… (bấm để tắt)"
             "waiting" -> "Mở một video để nghe thuyết minh"
