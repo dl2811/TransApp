@@ -24,6 +24,7 @@ class HomeTest {
         screen.scenario.onActivity {
             assertTrue(it.shown(R.id.start))
             assertTrue(!it.shown(R.id.browser))
+            assertEquals("Phiên bản ${BuildConfig.VERSION_NAME}", it.findViewById<TextView>(R.id.version).text)
             assertEquals(7, it.findViewById<ViewGroup>(R.id.narrated).childCount)
             assertTrue(it.findViewById<TextView>(R.id.translatorNote).text.isNotEmpty())
             it.findViewById<ViewGroup>(R.id.narrated).getChildAt(0).performClick()

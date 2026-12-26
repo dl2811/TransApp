@@ -4,8 +4,11 @@
     <LinearLayout android:id="@+id/column" android:layout_width="match_parent" android:layout_height="wrap_content" android:focusableInTouchMode="true"
         android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingTop="20dp" android:paddingBottom="24dp">
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:accessibilityHeading="true" android:text="Thuyết Minh"
-            android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:accessibilityHeading="true" android:text="Thuyết Minh"
+                android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+            <TextView android:id="@+id/version" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/muted" android:textSize="14sp" />
+        </LinearLayout>
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="20dp"
             android:text="Xem video nước ngoài, nghe tiếng Việt." android:textColor="@color/muted" android:textSize="16sp" />
 

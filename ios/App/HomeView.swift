@@ -10,7 +10,11 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Thuyết Minh").font(.largeTitle.bold()).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Thuyết Minh").font(.largeTitle.bold()).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text("Phiên bản \(Self.version)").font(.footnote).foregroundStyle(Color.muted)
+                }
                 Text("Xem video nước ngoài, nghe tiếng Việt.").foregroundStyle(Color.muted).padding(.bottom, 10)
 
                 ForEach(Site.all.filter { $0.narrated == true }) { tile($0) }
@@ -59,6 +63,7 @@ struct HomeView: View {
         .background(Color.bar.ignoresSafeArea())
     }
 
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     private let shape = RoundedRectangle(cornerRadius: 16)
 
     private var translatorNote: String {

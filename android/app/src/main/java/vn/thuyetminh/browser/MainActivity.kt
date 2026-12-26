@@ -241,6 +241,7 @@ class MainActivity : ComponentActivity() {
 
     private fun wireHome() {
         val home = ui.start
+        home.version.text = "Phiên bản ${BuildConfig.VERSION_NAME}"
         for (site in sites) {
             val tile = SiteBinding.inflate(layoutInflater)
             tile.letter.text = site.name.take(1)
