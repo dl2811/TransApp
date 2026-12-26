@@ -21,14 +21,41 @@ struct tm_model {
     std::atomic<bool> cancelled{false};
 };
 
+// Lỗi gần nhất llama.cpp ghi ra. GPU hỏng giữa chừng thì llama_decode vẫn có thể báo xong, chỉ có dòng này cho biết.
+static std::mutex error_lock;
+static std::string last_error;
+
+static void on_log(ggml_log_level level, const char * text, void *) {
+    if (level != GGML_LOG_LEVEL_ERROR) return;
+    std::lock_guard<std::mutex> hold(error_lock);
+    last_error = text;
+    while (!last_error.empty() && last_error.back() == '\n') last_error.pop_back();
+}
+
+static void clear_error() {
+    std::lock_guard<std::mutex> hold(error_lock);
+    last_error.clear();
+}
+
+static bool has_error() {
+    std::lock_guard<std::mutex> hold(error_lock);
+    return !last_error.empty();
+}
+
 static constexpr int CONTEXT = 1024; // một câu phụ đề và bản dịch của nó ngắn hơn nhiều
 
 tm_model * tm_open(const char * path, int threads, int gpu_layers) {
     static std::once_flag once;
-    std::call_once(once, llama_backend_init);
+    std::call_once(once, [] {
+        llama_log_set(on_log, nullptr);
+        llama_backend_init();
+    });
+    clear_error();
 
     llama_model_params model_params = llama_model_default_params();
     model_params.n_gpu_layers = gpu_layers;
+    ggml_backend_dev_t none[] = { nullptr };
+    if (gpu_layers == 0) model_params.devices = none; // không thì llama.cpp vẫn đưa vài phép tính lên GPU
     llama_model * model = llama_model_load_from_file(path, model_params);
     if (!model) return nullptr;
 
@@ -62,6 +89,7 @@ static bool decode(tm_model * m, llama_token * tokens, int count) {
 
 char * tm_complete(tm_model * m, const char * prompt, int max_tokens) {
     m->cancelled = false;
+    clear_error();
     const llama_vocab * vocab = llama_model_get_vocab(m->model);
     const int length = static_cast<int>(strlen(prompt));
     std::vector<llama_token> tokens(length + 8);
@@ -90,12 +118,19 @@ char * tm_complete(tm_model * m, const char * prompt, int max_tokens) {
         if (size > 0) text.append(piece, size);
         ok = decode(m, &token, 1);
     }
+    llama_synchronize(m->context);
+    ok = ok && !has_error();
     if (!ok) { // không chắc còn gì trong bộ nhớ: lần sau làm lại từ đầu
         llama_memory_clear(memory, true);
         m->kept.clear();
         return nullptr;
     }
     return strdup(text.c_str());
+}
+
+char * tm_last_error(void) {
+    std::lock_guard<std::mutex> hold(error_lock);
+    return strdup(last_error.c_str());
 }
 
 void tm_cancel(tm_model * m) { m->cancelled = true; }
