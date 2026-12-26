@@ -225,6 +225,15 @@ const THUYET_MINH_SITES = (() => {
   const douyin = listenOnly(['www.douyin.com', 'm.douyin.com', 'www.iesdouyin.com'], ({ pathname, searchParams }, v) =>
     pathname.match(/\/video\/(\d+)/)?.[1] ?? searchParams.get('modal_id') ?? (v.currentSrc || null));
   const kuaishou = listenOnly(['www.kuaishou.com', 'm.kuaishou.com'], (_, v) => v.currentSrc.split('?')[0] || null);
+  // Bài chỉ có ảnh thì không có thẻ video, nên không có mã.
+  const rednote = listenOnly(['www.rednote.com', 'www.xiaohongshu.com'], ({ pathname }) =>
+    pathname.match(/^\/(?:discovery\/item|explore|user\/profile\/\w+)\/([0-9a-f]{24})/)?.[1] ?? null);
+  const heard = rednote.captions;
+  rednote.captions = (id, waited) => {
+    // Trang cho máy tính tự giải mã rồi vẽ lên một MediaStream: không có tiếng để nghe trước, giờ của thẻ video cũng không đúng khi tua.
+    if (window.MediaStream && rednote.video()?.srcObject instanceof MediaStream) return { problem: 'Trang RedNote cho máy tính chưa thuyết minh được. Hãy tắt chế độ máy tính.' };
+    return heard(id, waited);
+  };
 
-  return [youtube, vimeo, dailymotion, bilibili, facebook, douyin, kuaishou];
+  return [youtube, vimeo, dailymotion, bilibili, facebook, douyin, kuaishou, rednote];
 })();

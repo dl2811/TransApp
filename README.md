@@ -2,7 +2,7 @@
 
 Ứng dụng Android và iOS dịch video nước ngoài và đọc bản dịch tiếng Việt khớp với hình. Mở app là thấy danh sách trang để xem và phần cài đặt; trang được mở ngay trong app. Phi thương mại.
 
-**Đây là bản thử.** Có phụ đề (soạn tay hoặc tự động) thì app dịch phụ đề, trên YouTube, Vimeo và Dailymotion. Không có phụ đề thì app nghe tiếng trong video, nếu đã tải mô hình nghe; Bilibili, Douyin, Facebook và Kuaishou luôn dùng cách này. Rutube chưa được hỗ trợ.
+**Đây là bản thử.** Có phụ đề (soạn tay hoặc tự động) thì app dịch phụ đề, trên YouTube, Vimeo và Dailymotion. Không có phụ đề thì app nghe tiếng trong video, nếu đã tải mô hình nghe; Bilibili, Douyin, RedNote, Facebook và Kuaishou luôn dùng cách này. Rutube chưa được hỗ trợ.
 
 ## Cách hoạt động
 

@@ -5,6 +5,7 @@
   { "id": "facebook", "name": "Facebook", "about": "Video và Reels, cần mô hình nghe", "url": "https://www.facebook.com/watch/", "color": "#2F6FE0", "narrated": true, "hosts": ["www.facebook.com", "m.facebook.com", "web.facebook.com"] },
   { "id": "bilibili", "name": "Bilibili", "about": "Video Trung Quốc, cần mô hình nghe", "url": "https://www.bilibili.com/", "color": "#C94A78", "narrated": true, "hosts": ["www.bilibili.com", "m.bilibili.com"] },
   { "id": "douyin", "name": "Douyin", "about": "Video ngắn Trung Quốc, cần mô hình nghe", "url": "https://www.douyin.com/", "color": "#3C4560", "narrated": true, "hosts": ["www.douyin.com", "m.douyin.com", "www.iesdouyin.com"] },
+  { "id": "rednote", "name": "RedNote", "about": "Tiểu Hồng Thư (Xiaohongshu), cần mô hình nghe", "url": "https://www.rednote.com/", "color": "#D92B45", "narrated": true, "hosts": ["www.rednote.com", "www.xiaohongshu.com"] },
   { "id": "kuaishou", "name": "Kuaishou", "about": "Video ngắn Trung Quốc, cần mô hình nghe", "url": "https://www.kuaishou.com/", "color": "#B8561A", "narrated": true, "hosts": ["www.kuaishou.com", "m.kuaishou.com"] },
   { "id": "rutube", "name": "Rutube", "about": "Video Nga", "url": "https://rutube.ru/", "color": "#2A7F62" }
 ]
